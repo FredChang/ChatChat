@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChatChat — 雙視窗多人聊天室 & 直白英文教練</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Mobile Backdrop -->
+    <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">CC</div>
+        <div>
+          <h1>ChatChat</h1>
+          <p>雙視窗聊天 · 傳檔 · 直白英文</p>
+        </div>
+      </div>
+
+      <div class="user-card">
+        <div id="myAvatar" class="avatar">U</div>
+        <div class="user-card-info">
+          <div id="myNicknameDisplay" class="user-name">Guest</div>
+          <div class="user-status"><span class="dot online"></span>已連線</div>
+        </div>
+        <button id="editProfileBtn" class="icon-btn" title="編輯個人資料">✏️</button>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="section-header">
+          <span>聊天室列表</span>
+          <button id="newRoomBtn" class="small-btn" title="建立新聊天室">＋ 新增</button>
+        </div>
+        <ul id="roomList" class="room-list"></ul>
+      </div>
+
+      <div class="sidebar-section flex-grow">
+        <div class="section-header">
+          <span>線上成員 (<span id="onlineCount">0</span>)</span>
+        </div>
+        <ul id="userList" class="user-list"></ul>
+      </div>
+
+      <div class="sidebar-footer">
+        <button id="openAiSettingsBtn" class="settings-btn">
+          <span>✨ AI 直白英文設定</span>
+          <span id="aiKeyBadge" class="badge badge-warn">未設定 Key</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <main class="chat-main" id="chatDropZone">
+      <header class="chat-header">
+        <div class="header-left">
+          <button id="mobileMenuBtn" class="icon-btn mobile-only" aria-label="開啟選單">☰</button>
+          <div>
+            <h2 id="currentRoomName">General 綜合聊天室</h2>
+            <p id="currentRoomDesc" class="room-desc">文字、圖片、檔案自由交流</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <label class="toggle-pill" title="開啟後，每句中文會翻成直白英文，英文會自動校正並優化為直白英文">
+            <input type="checkbox" id="autoCoachToggle" />
+            <span>自動英文對照</span>
+          </label>
+          <button id="headerAiBtn" class="outline-btn">🔑 API Key</button>
+        </div>
+      </header>
+
+      <!-- Mobile Tab Switcher -->
+      <div class="mobile-pane-tabs" id="mobilePaneTabs">
+        <button type="button" class="pane-tab active" data-pane="chat">💬 原聊天室</button>
+        <button type="button" class="pane-tab" data-pane="coach">✨ 直白英文視窗</button>
+      </div>
+
+      <!-- Dual-Pane Split Workspace -->
+      <div id="splitWorkspace" class="split-workspace view-chat">
+        <!-- Left Pane: Raw Chat -->
+        <section class="pane chat-pane" aria-label="原始聊天內容">
+          <div class="pane-subheader">
+            <span class="pane-title">💬 原聊天對話</span>
+            <span class="pane-hint">點擊訊息可定位右側英文卡片</span>
+          </div>
+          <div id="messagesContainer" class="messages-container">
+            <div id="emptyState" class="empty-state">
+              <div class="empty-icon">💬</div>
+              <h3>歡迎來到 ChatChat 雙視窗聊天室！</h3>
+              <p>左邊保留原聊天內容、圖片與檔案；<br />右邊即時將<strong>中文轉成直白英文</strong>，並將<strong>英文校正為直白簡單的說法</strong>。</p>
+            </div>
+            <div id="messagesList" class="messages-list"></div>
+          </div>
+          <div id="typingIndicator" class="typing-indicator hidden"></div>
+        </section>
+
+        <!-- Right Pane: Plain English Coach -->
+        <section class="pane coach-pane" aria-label="直白英文對照視窗">
+          <div class="pane-subheader">
+            <span class="pane-title">✨ 逐句直白英文視窗</span>
+            <span class="pane-hint">中文翻直白英文 · 英文校正優化</span>
+          </div>
+          <div id="coachContainer" class="coach-container">
+            <div id="coachEmptyState" class="empty-state">
+              <div class="empty-icon">✨</div>
+              <h3>逐句英文對照區</h3>
+              <p>左邊每發送一句中文或英文對話，<br />這裡就會即時顯示<strong>最直白簡單的英文說法</strong>與校正解析。</p>
+            </div>
+            <div id="coachList" class="coach-list"></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Pre-send Draft Coach Panel -->
+      <div id="draftCoachPanel" class="draft-coach-panel hidden">
+        <div class="draft-coach-header">
+          <span>✨ 送出前檢查 / 中翻直白英文</span>
+          <button id="closeDraftCoachBtn" class="icon-btn" title="關閉">✕</button>
+        </div>
+        <div id="draftCoachBody" class="draft-coach-body"></div>
+      </div>
+
+      <!-- Composer (Shared Bottom Bar) -->
+      <footer class="composer-wrap">
+        <div id="pendingAttachment" class="pending-attachment hidden"></div>
+        <div class="composer-bar">
+          <input type="file" id="fileInput" class="hidden" />
+          <button id="attachBtn" class="composer-icon-btn" title="上傳圖片或檔案 (也可拖曳或 Ctrl+V 貼上圖片)">📎</button>
+          <textarea
+            id="messageInput"
+            rows="1"
+            placeholder="輸入中文或英文（支援圖片/檔案拖曳或貼上；Enter 送出，Shift+Enter 換行）..."
+          ></textarea>
+          <button id="checkDraftBtn" class="coach-draft-btn" title="送出前先預覽直白英文翻譯或校正">✨ 檢查 / 翻譯</button>
+          <button id="sendBtn" class="send-btn">傳送</button>
+        </div>
+      </footer>
+
+      <!-- Drag & Drop Overlay -->
+      <div id="dropOverlay" class="drop-overlay hidden">
+        <div class="drop-overlay-box">
+          <div class="drop-icon">📂</div>
+          <p>放開滑鼠即可上傳圖片或檔案</p>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Profile / Join Modal -->
+  <div id="profileModal" class="modal hidden">
+    <div class="modal-card">
+      <h3>👋 設定你的聊天室暱稱</h3>
+      <p class="modal-sub">輸入暱稱即可與其他人即時聊天、傳檔，並在右視窗同步學習直白英文。</p>
+      <form id="profileForm">
+        <label class="form-field">
+          <span>顯示暱稱</span>
+          <input type="text" id="nicknameInput" maxlength="24" required placeholder="例如：Alex / 小明" />
+        </label>
+        <label class="form-field">
+          <span>頭像顏色</span>
+          <div id="colorPicker" class="color-picker"></div>
+        </label>
+        <div class="modal-actions">
+          <button type="submit" class="primary-btn">進入聊天室</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Create Room Modal -->
+  <div id="createRoomModal" class="modal hidden">
+    <div class="modal-card">
+      <h3>🏠 建立新聊天室</h3>
+      <form id="createRoomForm">
+        <label class="form-field">
+          <span>聊天室名稱</span>
+          <input type="text" id="newRoomNameInput" maxlength="50" required placeholder="例如：Project Sync / 英文每日練習" />
+        </label>
+        <label class="form-field">
+          <span>簡介（選填）</span>
+          <input type="text" id="newRoomDescInput" maxlength="120" placeholder="簡短說明聊天室用途" />
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="outline-btn" data-close-modal="createRoomModal">取消</button>
+          <button type="submit" class="primary-btn">建立並加入</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- AI Settings Modal -->
+  <div id="aiModal" class="modal hidden">
+    <div class="modal-card">
+      <h3>✨ AI 直白英文翻譯 & 校正設定</h3>
+      <p class="modal-sub">API Key 僅儲存在您的瀏覽器本機 (`localStorage`)，不會上傳或保存至 GitHub。</p>
+      <div id="serverKeyNotice" class="info-banner hidden"></div>
+      <form id="aiForm">
+        <label class="form-field">
+          <span>AI 服務商 (Provider)</span>
+          <select id="aiProviderSelect">
+            <option value="gemini">Google Gemini (推薦，有免費額度)</option>
+            <option value="openai">OpenAI / 相容 API (Groq / OpenRouter 等)</option>
+          </select>
+        </label>
+        <label class="form-field">
+          <span>API Key</span>
+          <input type="password" id="aiApiKeyInput" autocomplete="off" placeholder="貼上您的 API Key（留空則使用伺服器 .env 設定）" />
+        </label>
+        <label class="form-field" id="aiBaseUrlField">
+          <span>OpenAI 相容 Base URL（選填）</span>
+          <input type="url" id="aiBaseUrlInput" placeholder="https://api.openai.com/v1" />
+        </label>
+        <label class="form-field">
+          <span>模型名稱（選填，留空使用預設）</span>
+          <input type="text" id="aiModelInput" placeholder="Gemini 預設 gemini-2.5-flash / OpenAI 預設 gpt-4o-mini" />
+        </label>
+        <label class="checkbox-field">
+          <input type="checkbox" id="aiAutoCheckInput" />
+          <span>自動將每句中文翻成直白英文，並校正優化每句英文</span>
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="outline-btn" data-close-modal="aiModal">取消</button>
+          <button type="submit" class="primary-btn">儲存設定</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Image Lightbox -->
+  <div id="lightboxModal" class="modal lightbox hidden">
+    <button id="closeLightboxBtn" class="lightbox-close" aria-label="關閉預覽">✕</button>
+    <img id="lightboxImg" src="" alt="圖片預覽" />
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
