@@ -10,21 +10,31 @@ import {
   isValidSupabaseUrl,
 } from '../public/coachUtils.js';
 
-test('containsEnglish and hasCoachableText detect English, Chinese, and ignore URLs/digits', () => {
-  assert.equal(containsEnglish('I am going to the office.'), true);
-  assert.equal(containsEnglish('請問這個 PR 可以 merge 嗎？'), true);
-  assert.equal(containsEnglish('今天下午三點開會。'), false);
-
-  assert.equal(hasCoachableText('今天下午三點開會。'), true);
-  assert.equal(hasCoachableText('See you at 3 PM.'), true);
+test('hasCoachableText skips short English (<3 words), numbers, symbols, and URLs', () => {
+  // Skipped cases
+  assert.equal(hasCoachableText('ok'), false);
+  assert.equal(hasCoachableText('Thank you!'), false);
+  assert.equal(hasCoachableText('Good job'), false);
+  assert.equal(hasCoachableText('123456'), false);
+  assert.equal(hasCoachableText('!@#$%^&*()'), false);
+  assert.equal(hasCoachableText('👍🎉'), false);
   assert.equal(hasCoachableText('https://example.com/demo.png'), false);
-  assert.equal(hasCoachableText('123456 !!!'), false);
+  assert.equal(hasCoachableText('123 ok'), false);
+
+  // Included cases
+  assert.equal(hasCoachableText('How are you?'), true);
+  assert.equal(hasCoachableText("I'm going home"), true);
+  assert.equal(hasCoachableText('今天下午三點開會。'), true);
+  assert.equal(hasCoachableText('請問這個 PR 可以 merge 嗎？'), true);
+
+  assert.equal(containsEnglish('Thank you'), false);
+  assert.equal(containsEnglish('See you at three.'), true);
 });
 
 test('detectInputType classifies Chinese-to-English vs English coaching', () => {
   assert.equal(detectInputType('方便的話可以傳檔案給我嗎？'), 'zh-to-en');
+  assert.equal(detectInputType('這個 PR 可以 merge 嗎？'), 'zh-to-en');
   assert.equal(detectInputType('Can you send me the file?'), 'en-coach');
-  assert.equal(detectInputType('這個 bug 我還在 debug'), 'en-coach');
 });
 
 test('isSafeInlineImage blocks SVG/HTML and allows safe raster images', () => {

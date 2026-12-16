@@ -102,7 +102,10 @@
         <section class="pane coach-pane" aria-label="直白英文對照視窗">
           <div class="pane-subheader">
             <span class="pane-title">✨ 逐句直白英文視窗</span>
-            <span class="pane-hint">後端共用 AI Key · 中文翻英 & 英文校正</span>
+            <label class="compact-toggle" title="只保留綠色「直白簡單英文」內容，隱藏標準版與解析">
+              <input type="checkbox" id="compactCoachToggle" />
+              <span>僅顯示直白英文</span>
+            </label>
           </div>
           <div id="coachContainer" class="coach-container">
             <div id="coachEmptyState" class="empty-state">

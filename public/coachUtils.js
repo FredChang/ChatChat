@@ -7,23 +7,42 @@ const SAFE_IMAGE_MIMES = new Set([
 ]);
 
 const SAFE_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp']);
+const MIN_ENGLISH_WORDS = 3;
 
-export function containsEnglish(text) {
-  if (typeof text !== 'string') return false;
-  const withoutUrls = text.replace(/https?:\/\/\S+/gi, ' ').trim();
-  if (!withoutUrls) return false;
-  return /[A-Za-z]{2,}/.test(withoutUrls) || /(?:^|\s)[IaA](?:\s|[,.!?]|$)/.test(withoutUrls);
+function stripUrls(text) {
+  return String(text || '').replace(/https?:\/\/\S+/gi, ' ').trim();
 }
 
+export function extractEnglishWords(text) {
+  const withoutUrls = stripUrls(text);
+  if (!withoutUrls) return [];
+  return withoutUrls.match(/[A-Za-z]+(?:'[A-Za-z]+)?/g) || [];
+}
+
+export function containsChinese(text) {
+  const withoutUrls = stripUrls(text);
+  return /[\u4e00-\u9fff]/.test(withoutUrls);
+}
+
+export function containsEnglish(text) {
+  return extractEnglishWords(text).length >= MIN_ENGLISH_WORDS;
+}
+
+/**
+ * Check whether text should be translated/coached:
+ * - Any message containing Chinese characters (excluding pure URLs/digits/symbols)
+ * - Or pure English messages with at least 3 English words
+ */
 export function hasCoachableText(text) {
   if (typeof text !== 'string') return false;
-  const withoutUrls = text.replace(/https?:\/\/\S+/gi, ' ').trim();
+  const withoutUrls = stripUrls(text);
   if (!withoutUrls) return false;
-  return containsEnglish(withoutUrls) || /[\u4e00-\u9fff]/.test(withoutUrls);
+  if (containsChinese(withoutUrls)) return true;
+  return extractEnglishWords(withoutUrls).length >= MIN_ENGLISH_WORDS;
 }
 
 export function detectInputType(text) {
-  if (!containsEnglish(text) && /[\u4e00-\u9fff]/.test(String(text || ''))) {
+  if (containsChinese(text) && extractEnglishWords(text).length < MIN_ENGLISH_WORDS) {
     return 'zh-to-en';
   }
   return 'en-coach';

@@ -85,7 +85,11 @@ const state = {
   roomChannel: null,
   roomsChannel: null,
   profile: loadJson(STORAGE_KEYS.profile, null),
-  prefs: loadJson(STORAGE_KEYS.prefs, { autoCoach: true }),
+  prefs: {
+    autoCoach: true,
+    compactCoach: true,
+    ...loadJson(STORAGE_KEYS.prefs, {}),
+  },
   maxFileSizeMb: Number(window.CHATCHAT_CONFIG?.MAX_FILE_SIZE_MB || 20),
   rooms: [],
   currentRoomId: localStorage.getItem(STORAGE_KEYS.currentRoom) || 'general',
@@ -117,6 +121,7 @@ const el = {
   copyInviteBtn: document.getElementById('copyInviteBtn'),
   connBadge: document.getElementById('connBadge'),
   autoCoachToggle: document.getElementById('autoCoachToggle'),
+  compactCoachToggle: document.getElementById('compactCoachToggle'),
   currentRoomName: document.getElementById('currentRoomName'),
   currentRoomDesc: document.getElementById('currentRoomDesc'),
   mobilePaneTabs: document.getElementById('mobilePaneTabs'),
@@ -184,6 +189,7 @@ function formatTime(iso) {
 
 function updateConnectionStatus(connected, label) {
   el.autoCoachToggle.checked = Boolean(state.prefs.autoCoach);
+  el.compactCoachToggle.checked = Boolean(state.prefs.compactCoach);
   el.connectionStatus.innerHTML = '';
   const dot = document.createElement('span');
   dot.className = `dot ${connected ? 'online' : 'offline'}`;
@@ -283,7 +289,7 @@ function renderUsers(users) {
 }
 
 function isCoachableMessage(msg) {
-  return Boolean(msg && (msg.has_coachable_text || hasCoachableText(msg.text)));
+  return Boolean(msg && hasCoachableText(msg.text));
 }
 
 function syncHighlightMessage(messageId, scrollTarget = 'both') {
@@ -341,7 +347,17 @@ function createCoachRow(labelText, valueText, isSimpler) {
   return row;
 }
 
-function populateCoachBody(container, coach) {
+function populateCoachBody(container, coach, options = {}) {
+  const compact = Boolean(options.compact);
+  const plainText = coach.simpler || coach.corrected;
+
+  if (compact) {
+    if (plainText) {
+      container.appendChild(createCoachRow('直白簡單英文 (Plain & Simple)', plainText, true));
+    }
+    return;
+  }
+
   if (coach.simpler) {
     container.appendChild(createCoachRow('直白簡單英文 (Plain & Simple)', coach.simpler, true));
   }
@@ -426,7 +442,7 @@ function buildCoachEntryElement(msg) {
   card.appendChild(quote);
 
   if (msg.coach) {
-    populateCoachBody(card, msg.coach);
+    populateCoachBody(card, msg.coach, { compact: state.prefs.compactCoach });
   } else {
     const errText = state.coachErrors.get(msg.id);
     if (errText) {
@@ -586,6 +602,24 @@ function buildMessageElement(msg) {
   row.appendChild(avatar);
   row.appendChild(wrap);
   return row;
+}
+
+function renderCoachPaneOnly() {
+  const prevScroll = el.coachContainer.scrollTop;
+  el.coachList.innerHTML = '';
+  let coachCount = 0;
+  state.messages.forEach((msg) => {
+    if (isCoachableMessage(msg)) {
+      el.coachList.appendChild(buildCoachEntryElement(msg));
+      coachCount += 1;
+    }
+  });
+  if (coachCount === 0) {
+    el.coachEmptyState.classList.remove('hidden');
+  } else {
+    el.coachEmptyState.classList.add('hidden');
+  }
+  el.coachContainer.scrollTop = prevScroll;
 }
 
 function renderAllPanes() {
@@ -1166,6 +1200,12 @@ function bindEvents() {
   el.autoCoachToggle.addEventListener('change', () => {
     state.prefs.autoCoach = el.autoCoachToggle.checked;
     localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(state.prefs));
+  });
+
+  el.compactCoachToggle.addEventListener('change', () => {
+    state.prefs.compactCoach = el.compactCoachToggle.checked;
+    localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(state.prefs));
+    renderCoachPaneOnly();
   });
 
   el.profileForm.addEventListener('submit', (e) => {
