@@ -1,6 +1,6 @@
 {
   "name": "chatchat-english-coach",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "description": "Dual-pane multi-user Supabase chatroom with image/file sharing and backend-shared AI plain-English coaching.",
   "scripts": {
