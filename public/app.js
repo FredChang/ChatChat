@@ -94,6 +94,7 @@ const state = {
   typingUsers: new Map(),
   typingTimer: null,
   inFlightCoachIds: new Set(),
+  coachErrors: new Map(),
   coachQueue: [],
   activeCoachWorkers: 0,
   highlightedMessageId: null,
@@ -427,15 +428,26 @@ function buildCoachEntryElement(msg) {
   if (msg.coach) {
     populateCoachBody(card, msg.coach);
   } else {
+    const errText = state.coachErrors.get(msg.id);
+    if (errText) {
+      const errDiv = document.createElement('div');
+      errDiv.className = 'coach-explanation';
+      errDiv.style.color = '#fca5a5';
+      errDiv.textContent = `⚠️ ${errText}`;
+      card.appendChild(errDiv);
+    }
+
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'coach-trigger-btn';
     const loading = state.inFlightCoachIds.has(msg.id);
     btn.textContent = loading
       ? '⏳ AI 正在生成直白英文...'
-      : isZhMode
-        ? '🌐 翻譯成直白英文'
-        : '✨ 校正英文 & 看直白說法';
+      : errText
+        ? '🔄 重新產生直白英文'
+        : isZhMode
+          ? '🌐 翻譯成直白英文'
+          : '✨ 校正英文 & 看直白說法';
     btn.disabled = loading;
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -684,6 +696,7 @@ async function requestMessageCoach(msg, interactive = false) {
     return;
   }
 
+  state.coachErrors.delete(msg.id);
   state.inFlightCoachIds.add(msg.id);
   refreshMessageEverywhere(msg.id);
 
@@ -694,6 +707,7 @@ async function requestMessageCoach(msg, interactive = false) {
     });
     msg.coach = coach;
   } catch (err) {
+    state.coachErrors.set(msg.id, err.message || 'AI 處理失敗');
     if (interactive) {
       showToast(err.message, 3800);
     }
@@ -949,6 +963,7 @@ async function joinRoom(roomId) {
 
   state.currentRoomId = roomId;
   state.coachQueue = [];
+  state.coachErrors.clear();
   state.highlightedMessageId = null;
   state.typingUsers.clear();
   renderTypingIndicator();

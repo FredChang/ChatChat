@@ -1,7 +1,7 @@
 // Supabase Edge Function: english-coach
 // Stores shared AI API Key safely in Supabase Secrets (never exposed to browser/GitHub).
 
-const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const DEFAULT_OPENAI_MODEL = 'gpt-4o-mini';
 const REQUEST_TIMEOUT_MS = 25000;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
