@@ -17,7 +17,7 @@
         <div class="brand-logo">CC</div>
         <div>
           <h1>ChatChat</h1>
-          <p id="appVersion">v2.1.0 · 雙視窗 · 直白英文</p>
+          <p id="appVersion">v2.2.0 · 雙視窗 · 直白英文</p>
         </div>
       </div>
 
@@ -129,14 +129,18 @@
 
       <!-- Composer -->
       <footer class="composer-wrap">
+        <div id="mentionMenu" class="mention-menu hidden" role="listbox" aria-label="選擇要提及的成員"></div>
+        <div id="stickerPanel" class="sticker-panel hidden" aria-label="貼圖"></div>
+        <div id="replyPreview" class="reply-preview hidden"></div>
         <div id="pendingAttachment" class="pending-attachment hidden"></div>
         <div class="composer-bar">
           <input type="file" id="fileInput" class="hidden" />
           <button id="attachBtn" class="composer-icon-btn" title="上傳圖片或檔案 (也可拖曳或 Ctrl+V 貼上圖片)">📎</button>
+          <button id="stickerBtn" class="composer-icon-btn" title="貼圖（點選即送出）" aria-label="貼圖" aria-expanded="false">🐕</button>
           <textarea
             id="messageInput"
             rows="1"
-            placeholder="輸入中文或英文（支援圖片/檔案拖曳或貼上；Enter 送出，Shift+Enter 換行）..."
+            placeholder="輸入中文或英文（輸入 @ 可提及成員；支援圖片/檔案拖曳或貼上；Enter 送出，Shift+Enter 換行）..."
           ></textarea>
           <button id="checkDraftBtn" class="coach-draft-btn" title="送出前先預覽直白英文翻譯或校正">✨ 檢查 / 翻譯</button>
           <button id="sendBtn" class="send-btn">傳送</button>

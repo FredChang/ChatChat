@@ -8,6 +8,21 @@ import {
   normalizeRoomId,
   isValidSupabaseUrl,
 } from './coachUtils.js';
+import {
+  STICKER_PACKS,
+  getSticker,
+  stickerUrl,
+  splitMentions,
+  findMentions,
+  stripMentions,
+  trimEdgeMentions,
+  getMentionQuery,
+  getMentions,
+  getReply,
+  createReplySnapshot,
+  composeAttachment,
+  getAddressedKind,
+} from './messageExtras.js';
 
 const AVATAR_COLORS = [
   '#6366f1',
@@ -102,7 +117,13 @@ const state = {
   coachQueue: [],
   activeCoachWorkers: 0,
   highlightedMessageId: null,
+  onlineUsers: [],
+  replyTo: null,
+  mentionMenu: { items: [], index: 0, start: 0 },
+  unreadAlerts: 0,
 };
+
+const BASE_TITLE = document.title;
 
 const el = {
   sidebar: document.getElementById('sidebar'),
@@ -137,6 +158,10 @@ const el = {
   draftCoachBody: document.getElementById('draftCoachBody'),
   closeDraftCoachBtn: document.getElementById('closeDraftCoachBtn'),
   pendingAttachment: document.getElementById('pendingAttachment'),
+  mentionMenu: document.getElementById('mentionMenu'),
+  stickerPanel: document.getElementById('stickerPanel'),
+  stickerBtn: document.getElementById('stickerBtn'),
+  replyPreview: document.getElementById('replyPreview'),
   fileInput: document.getElementById('fileInput'),
   attachBtn: document.getElementById('attachBtn'),
   messageInput: document.getElementById('messageInput'),
@@ -289,7 +314,227 @@ function renderUsers(users) {
 }
 
 function isCoachableMessage(msg) {
-  return Boolean(msg && hasCoachableText(msg.text));
+  return Boolean(msg && hasCoachableText(stripMentions(msg.text, getMentions(msg))));
+}
+
+/** People who can be mentioned: online members first, then anyone who has spoken in this room. */
+function getMentionCandidates() {
+  const people = new Map();
+  const add = (clientId, nickname, color, online) => {
+    if (!nickname || clientId === state.clientId || nickname === state.profile?.nickname) return;
+    if (!people.has(nickname)) people.set(nickname, { clientId, nickname, color, online });
+  };
+  state.onlineUsers.forEach((u) => add(u.clientId, u.nickname, u.avatarColor, true));
+  for (let i = state.messages.length - 1; i >= 0; i -= 1) {
+    const m = state.messages[i];
+    add(m.sender_client_id, m.sender_nickname, m.sender_color, false);
+  }
+  return Array.from(people.values());
+}
+
+function closeMentionMenu() {
+  state.mentionMenu.items = [];
+  el.mentionMenu.classList.add('hidden');
+}
+
+function updateMentionMenu() {
+  const input = el.messageInput;
+  const found =
+    input.selectionStart === input.selectionEnd
+      ? getMentionQuery(input.value.slice(0, input.selectionStart))
+      : null;
+  if (!found) {
+    closeMentionMenu();
+    return;
+  }
+  const query = found.query.toLowerCase();
+  const items = getMentionCandidates()
+    .filter((p) => p.nickname.toLowerCase().includes(query))
+    .slice(0, 8);
+  if (items.length === 0) {
+    closeMentionMenu();
+    return;
+  }
+  state.mentionMenu = { items, index: 0, start: found.start };
+  closeStickerPanel();
+  renderMentionMenu();
+}
+
+function renderMentionMenu() {
+  const { items, index } = state.mentionMenu;
+  el.mentionMenu.innerHTML = '';
+  items.forEach((person, i) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `mention-option ${i === index ? 'active' : ''}`;
+    btn.setAttribute('role', 'option');
+    btn.setAttribute('aria-selected', String(i === index));
+
+    const avatar = document.createElement('span');
+    avatar.className = 'avatar small';
+    avatar.style.background = person.color || '#6366f1';
+    avatar.textContent = person.nickname.slice(0, 1);
+    const name = document.createElement('span');
+    name.className = 'mention-option-name';
+    name.textContent = person.nickname;
+    const status = document.createElement('span');
+    status.className = 'mention-option-status';
+    status.textContent = person.online ? '線上' : '離線';
+
+    btn.append(avatar, name, status);
+    // Keep focus (and the caret position) in the textarea
+    btn.addEventListener('mousedown', (e) => e.preventDefault());
+    btn.addEventListener('click', () => insertMention(person));
+    el.mentionMenu.appendChild(btn);
+  });
+  el.mentionMenu.classList.remove('hidden');
+  el.mentionMenu.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
+}
+
+function insertMention(person) {
+  const input = el.messageInput;
+  const inserted = `@${person.nickname} `;
+  input.setRangeText(inserted, state.mentionMenu.start, input.selectionStart, 'end');
+  closeMentionMenu();
+  input.focus();
+  autoResizeTextarea();
+}
+
+/** Returns true when the key was consumed by the mention menu. */
+function handleMentionKey(e) {
+  const menu = state.mentionMenu;
+  if (menu.items.length === 0) return false;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    const step = e.key === 'ArrowDown' ? 1 : -1;
+    menu.index = (menu.index + step + menu.items.length) % menu.items.length;
+    renderMentionMenu();
+  } else if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+    insertMention(menu.items[menu.index]);
+  } else if (e.key === 'Escape') {
+    closeMentionMenu();
+  } else {
+    return false;
+  }
+  e.preventDefault();
+  return true;
+}
+
+function setReplyTarget(msg) {
+  state.replyTo = msg ? createReplySnapshot(msg) : null;
+  el.replyPreview.innerHTML = '';
+  el.replyPreview.classList.toggle('hidden', !msg);
+  if (!msg) return;
+
+  const body = document.createElement('div');
+  body.className = 'reply-preview-body';
+  const name = document.createElement('strong');
+  name.textContent = `↩ 回覆 ${state.replyTo.nickname}`;
+  const preview = document.createElement('span');
+  preview.textContent = state.replyTo.preview;
+  body.append(name, preview);
+
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'icon-btn';
+  cancel.title = '取消回覆 (Esc)';
+  cancel.setAttribute('aria-label', '取消回覆');
+  cancel.textContent = '✕';
+  cancel.addEventListener('click', () => setReplyTarget(null));
+
+  el.replyPreview.append(body, cancel);
+  el.messageInput.focus();
+}
+
+function buildReplyQuote(reply) {
+  const quote = document.createElement('button');
+  quote.type = 'button';
+  quote.className = 'reply-quote';
+  quote.title = '跳到原訊息';
+  const name = document.createElement('strong');
+  name.textContent = `↩ ${reply.nickname || 'Guest'}`;
+  const preview = document.createElement('span');
+  preview.textContent = reply.preview || '訊息';
+  quote.append(name, preview);
+  quote.addEventListener('click', () => {
+    if (state.messages.some((m) => m.id === reply.id)) {
+      syncHighlightMessage(reply.id, 'left');
+    } else {
+      showToast('原訊息不在目前載入的聊天記錄中');
+    }
+  });
+  return quote;
+}
+
+function closeStickerPanel() {
+  el.stickerPanel.classList.add('hidden');
+  el.stickerBtn.setAttribute('aria-expanded', 'false');
+}
+
+function toggleStickerPanel() {
+  const opening = el.stickerPanel.classList.contains('hidden');
+  if (!opening) {
+    closeStickerPanel();
+    return;
+  }
+  closeMentionMenu();
+  renderStickerPack(state.prefs.stickerPack);
+  el.stickerPanel.classList.remove('hidden');
+  el.stickerBtn.setAttribute('aria-expanded', 'true');
+}
+
+function renderStickerPack(packId) {
+  const pack = STICKER_PACKS.find((p) => p.id === packId) || STICKER_PACKS[0];
+  el.stickerPanel.innerHTML = '';
+
+  const tabs = document.createElement('div');
+  tabs.className = 'sticker-tabs';
+  STICKER_PACKS.forEach((p) => {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = `sticker-tab ${p === pack ? 'active' : ''}`;
+    tab.setAttribute('aria-pressed', String(p === pack));
+    tab.textContent = p.name;
+    tab.addEventListener('click', (e) => {
+      // Re-rendering detaches this tab, which would look like a click outside the panel
+      e.stopPropagation();
+      state.prefs.stickerPack = p.id;
+      localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(state.prefs));
+      renderStickerPack(p.id);
+    });
+    tabs.appendChild(tab);
+  });
+
+  const grid = document.createElement('div');
+  grid.className = 'sticker-grid';
+  pack.stickers.forEach((sticker) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sticker-option';
+    btn.title = sticker.label;
+    const img = document.createElement('img');
+    img.src = stickerUrl(sticker.id);
+    img.alt = sticker.label;
+    btn.appendChild(img);
+    btn.addEventListener('click', () => sendSticker(sticker.id));
+    grid.appendChild(btn);
+  });
+  el.stickerPanel.append(tabs, grid);
+}
+
+/** Toast (and tab-title counter when the tab is hidden) when someone mentions or replies to me. */
+function alertIfAddressed(msg) {
+  if (msg.sender_client_id === state.clientId) return;
+  const kind = getAddressedKind(msg, {
+    clientId: state.clientId,
+    nickname: state.profile?.nickname,
+  });
+  if (!kind) return;
+  const sender = msg.sender_nickname || 'Guest';
+  showToast(kind === 'mention' ? `🔔 ${sender} 提到了你` : `↩ ${sender} 回覆了你`, 4000);
+  if (document.hidden) {
+    state.unreadAlerts += 1;
+    document.title = `(${state.unreadAlerts}) ${BASE_TITLE}`;
+  }
 }
 
 function syncHighlightMessage(messageId, scrollTarget = 'both') {
@@ -488,6 +733,11 @@ function buildMessageElement(msg) {
   row.className = `msg-row ${isMine ? 'mine' : ''} ${coachable ? 'linked-hover' : ''}`;
   row.dataset.messageId = msg.id;
 
+  const addressedToMe =
+    msg.sender_client_id !== state.clientId &&
+    getAddressedKind(msg, { clientId: state.clientId, nickname: state.profile?.nickname });
+  if (addressedToMe) row.classList.add('addressed-me');
+
   if (state.highlightedMessageId === msg.id) {
     row.classList.add('synced-highlight');
   }
@@ -516,14 +766,47 @@ function buildMessageElement(msg) {
   timeSpan.textContent = formatTime(msg.created_at);
   meta.appendChild(senderSpan);
   meta.appendChild(timeSpan);
+
+  const replyBtn = document.createElement('button');
+  replyBtn.type = 'button';
+  replyBtn.className = 'msg-reply-btn';
+  replyBtn.textContent = '↩ 回覆';
+  replyBtn.addEventListener('click', () => setReplyTarget(msg));
+  meta.appendChild(replyBtn);
   wrap.appendChild(meta);
 
   const bubble = document.createElement('div');
   bubble.className = 'msg-bubble';
 
+  const reply = getReply(msg);
+  if (reply) bubble.appendChild(buildReplyQuote(reply));
+
+  if (msg.attachment?.kind === 'sticker') {
+    const sticker = getSticker(msg.attachment.stickerId);
+    if (sticker) {
+      bubble.classList.add('sticker-bubble');
+      const img = document.createElement('img');
+      img.className = 'msg-sticker';
+      img.src = stickerUrl(sticker.id);
+      img.alt = `貼圖：${sticker.label}`;
+      bubble.appendChild(img);
+    } else {
+      bubble.append('[貼圖]');
+    }
+  }
+
   if (msg.text) {
     const textDiv = document.createElement('div');
-    textDiv.textContent = msg.text;
+    splitMentions(msg.text, getMentions(msg)).forEach((segment) => {
+      if (segment.person) {
+        const tag = document.createElement('span');
+        tag.className = 'mention-tag';
+        tag.textContent = segment.text;
+        textDiv.appendChild(tag);
+      } else {
+        textDiv.append(segment.text);
+      }
+    });
     bubble.appendChild(textDiv);
   }
 
@@ -736,7 +1019,7 @@ async function requestMessageCoach(msg, interactive = false) {
 
   try {
     const coach = await invokeCoachEdgeFunction({
-      text: msg.text,
+      text: trimEdgeMentions(msg.text, getMentions(msg)),
       messageId: msg.id,
     });
     msg.coach = coach;
@@ -919,29 +1202,27 @@ function upsertIncomingMessage(msg) {
   scrollBothToBottom();
 }
 
-async function sendMessage() {
+/** Insert a message and show it locally. Returns the saved row, or null on failure. */
+async function insertMessage({ text = '', file = null, stickerId = null }) {
   if (!state.supabase || !state.profile) {
     showToast('尚未連線至 Supabase');
-    return;
+    return null;
   }
 
-  const text = el.messageInput.value.trim();
-  const attachment = state.pendingAttachment;
-  if (!text && !attachment) return;
-
-  broadcastTyping(false);
-
-  const coachable = hasCoachableText(text);
+  const replyTo = state.replyTo;
+  const mentions = findMentions(text, getMentionCandidates());
+  const coachText = stripMentions(text, mentions);
+  const coachable = hasCoachableText(coachText);
   const payload = {
     room_id: state.currentRoomId,
     sender_nickname: state.profile.nickname,
     sender_color: state.profile.avatarColor,
     sender_client_id: state.clientId,
     text,
-    has_english: containsEnglish(text),
+    has_english: containsEnglish(coachText),
     has_coachable_text: coachable,
-    input_mode: coachable ? detectInputType(text) : null,
-    attachment,
+    input_mode: coachable ? detectInputType(coachText) : null,
+    attachment: composeAttachment({ file, stickerId, replyTo, mentions }),
   };
 
   const { data, error } = await state.supabase
@@ -952,20 +1233,39 @@ async function sendMessage() {
 
   if (error) {
     showToast(`傳送失敗: ${error.message}`, 3500);
-    return;
+    return null;
   }
+
+  if (state.replyTo === replyTo) setReplyTarget(null);
+  upsertIncomingMessage(data);
+
+  if (state.prefs.autoCoach && coachable && !data.coach) {
+    enqueueAutoCoach(data);
+  }
+  return data;
+}
+
+async function sendMessage() {
+  const text = el.messageInput.value.trim();
+  const file = state.pendingAttachment;
+  if (!text && !file) return;
+
+  closeMentionMenu();
+  broadcastTyping(false);
+  const sent = await insertMessage({ text, file });
+  if (!sent) return;
 
   el.messageInput.value = '';
   state.pendingAttachment = null;
   renderPendingAttachment();
   el.draftCoachPanel.classList.add('hidden');
   autoResizeTextarea();
+}
 
-  upsertIncomingMessage(data);
-
-  if (state.prefs.autoCoach && coachable && !data.coach) {
-    enqueueAutoCoach(data);
-  }
+/** Stickers are sent at once and leave any unsent draft untouched. */
+async function sendSticker(stickerId) {
+  closeStickerPanel();
+  await insertMessage({ stickerId });
 }
 
 function broadcastTyping(isTyping) {
@@ -1000,6 +1300,10 @@ async function joinRoom(roomId) {
   state.coachErrors.clear();
   state.highlightedMessageId = null;
   state.typingUsers.clear();
+  state.onlineUsers = [];
+  setReplyTarget(null);
+  closeMentionMenu();
+  closeStickerPanel();
   renderTypingIndicator();
   localStorage.setItem(STORAGE_KEYS.currentRoom, roomId);
   renderRooms();
@@ -1015,19 +1319,19 @@ async function joinRoom(roomId) {
     state.roomChannel = null;
   }
 
-  // Load room message history
+  // Load the newest messages (fetched newest-first, then shown oldest-first)
   const { data: history, error } = await state.supabase
     .from('messages')
     .select('*')
     .eq('room_id', roomId)
-    .order('created_at', { ascending: true })
+    .order('created_at', { ascending: false })
     .limit(200);
 
   if (error) {
     showToast(`讀取聊天記錄失敗: ${error.message}`, 3500);
     state.messages = [];
   } else {
-    state.messages = history || [];
+    state.messages = (history || []).reverse();
   }
   renderAllPanes();
 
@@ -1045,6 +1349,7 @@ async function joinRoom(roomId) {
       (payload) => {
         const msg = payload.new;
         upsertIncomingMessage(msg);
+        alertIfAddressed(msg);
         if (
           state.prefs.autoCoach &&
           isCoachableMessage(msg) &&
@@ -1081,6 +1386,7 @@ async function joinRoom(roomId) {
           online.push(entries[0]);
         }
       });
+      state.onlineUsers = online;
       renderUsers(online);
     })
     .on('broadcast', { event: 'typing' }, ({ payload }) => {
@@ -1298,12 +1604,34 @@ function bindEvents() {
 
   el.messageInput.addEventListener('input', () => {
     autoResizeTextarea();
+    updateMentionMenu();
     broadcastTyping(true);
     clearTimeout(state.typingTimer);
     state.typingTimer = setTimeout(() => broadcastTyping(false), 1500);
   });
 
+  el.messageInput.addEventListener('click', updateMentionMenu);
+  el.messageInput.addEventListener('blur', closeMentionMenu);
+
+  el.stickerBtn.addEventListener('click', toggleStickerPanel);
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#stickerPanel, #stickerBtn')) closeStickerPanel();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    state.unreadAlerts = 0;
+    document.title = BASE_TITLE;
+  });
+
   el.messageInput.addEventListener('keydown', (e) => {
+    // Enter that confirms a Chinese IME candidate must not send or pick a mention
+    if (e.isComposing) return;
+    if (handleMentionKey(e)) return;
+    if (e.key === 'Escape') {
+      setReplyTarget(null);
+      closeStickerPanel();
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       sendMessage();

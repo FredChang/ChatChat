@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 220" width="200" height="220" role="img" aria-label="柴柴貼圖：忙碌中">
+<path d="M58 178q-8-52 42-52t42 52z" fill="#e9984a" stroke="#4a2c1a" stroke-width="5" stroke-linejoin="round"/>
+<path d="M78 178q-2-38 22-38t22 38z" fill="#fff3df"/>
+<path d="M46 76L49 24q27 5 40 27zM154 76l-3-52q-27 5-40 27z" fill="#e9984a" stroke="#4a2c1a" stroke-width="5" stroke-linejoin="round"/>
+<path d="M57 58l2-21q12 4 18 14zM143 58l-2-21q-12 4-18 14z" fill="#7d4527"/>
+<path d="M100 42c38 0 61 23 61 54 0 30-27 46-61 46s-61-16-61-46c0-31 23-54 61-54z" fill="#e9984a" stroke="#4a2c1a" stroke-width="5" stroke-linejoin="round"/>
+<path d="M42 102c12-8 26-5 34 3 6-10 15-13 24-13s18 3 24 13c8-8 22-11 34-3-3 24-27 37.500-58 37.500S45 126 42 102z" fill="#fff3df"/>
+<g fill="#fff3df"><ellipse cx="80" cy="70" rx="8" ry="5"/><ellipse cx="120" cy="70" rx="8" ry="5"/></g>
+<g fill="#ff9f8f" opacity=".6"><ellipse cx="57" cy="113" rx="9" ry="6"/><ellipse cx="143" cy="113" rx="9" ry="6"/></g>
+<g fill="#4a2c1a"><circle cx="76" cy="90" r="7"/><circle cx="124" cy="90" r="7"/></g><g fill="#fff"><circle cx="78.500" cy="87.500" r="2.500"/><circle cx="126.500" cy="87.500" r="2.500"/></g>
+<path d="M91 102q9-5 18 0-2 9-9 10-7-1-9-10z" fill="#4a2c1a"/>
+<path fill="none" stroke="#4a2c1a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M90 119h20"/>
+
+<g fill="none" stroke="#4a2c1a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><circle cx="76" cy="90" r="16"/><circle cx="124" cy="90" r="16"/><path d="M92 88q8-5 16 0"/></g><path d="M52 136h96l7 38H45z" fill="#8fa3bd" stroke="#4a2c1a" stroke-width="5" stroke-linejoin="round"/><circle cx="100" cy="155" r="6" fill="#fff"/>
+<text x="100" y="208" text-anchor="middle" font-family="'Microsoft JhengHei','PingFang TC','Noto Sans TC','Noto Sans CJK TC',sans-serif" font-size="30" font-weight="900" fill="#4a2c1a" stroke="#fff" stroke-width="8" stroke-linejoin="round" paint-order="stroke">忙碌中</text>
+</svg>
