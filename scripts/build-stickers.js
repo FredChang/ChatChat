@@ -1,4 +1,4 @@
-// Generates the original Shiba and bunny stickers in public/stickers/*.svg
+// Generates the original Shiba, bunny and cat stickers in public/stickers/*.svg
 // Usage: node scripts/build-stickers.js
 import fs from 'node:fs';
 import path from 'node:path';
@@ -128,6 +128,74 @@ ${caption(label)}
 `;
 }
 
+// --- Cat pack: a burnt-out slate tuxedo cat in an office shirt and tie ---
+const SLATE = '#6f7f99';
+const SLATE_DARK = '#4f5d75';
+const cPaw = (x, y, r = 0) =>
+  `<g transform="translate(${x} ${y}) rotate(${r})"><ellipse rx="14" ry="17" fill="#fff" ${outline}/><path ${stroke(INK, 3.5)} d="M-5-15v7M5-15v7"/></g>`;
+const cEye = (x, { look = 0, lid = false, pupil = 6 } = {}) =>
+  `<ellipse cx="${x}" cy="86" rx="16" ry="14" fill="#ffe27a" ${outline}/><ellipse cx="${x + look}" cy="${lid ? 91 : 86}" rx="${pupil * 0.7}" ry="${pupil}" fill="${INK}"/>` +
+  (lid ? `<path d="M${x - 16} 87a16 14 0 0 1 32 0z" fill="${SLATE_DARK}" ${outline}/>` : '');
+const eyeBags = `<path ${stroke(SLATE_DARK, 3.5)} d="M62 106q9 5 18 2M138 106q-9 5-18 2"/>`;
+const C_EYES = {
+  tired: cEye(72, { lid: true }) + cEye(128, { lid: true }) + eyeBags,
+  side: cEye(72, { look: 8 }) + cEye(128, { look: 8 }),
+  sideLid: cEye(72, { look: -7, lid: true }) + cEye(128, { look: -7, lid: true }) + eyeBags,
+  round: cEye(72, { pupil: 11 }) + cEye(128, { pupil: 11 }) + `<g fill="#fff"><circle cx="75" cy="81" r="3"/><circle cx="131" cy="81" r="3"/></g>`,
+  shock: cEye(72, { pupil: 3 }) + cEye(128, { pupil: 3 }),
+  happy: `<path ${line} d="M58 92q14-18 28 0M114 92q14-18 28 0"/>`,
+  dead: `<path ${stroke(INK, 6)} d="M62 78l18 18M80 78l-18 18M120 78l18 18M138 78l-18 18"/>`,
+  cry: `<path ${line} d="M58 86q14 12 28 0M114 86q14 12 28 0"/><path d="M65 96h14v36q-7 9-14 0zM121 96h14v36q-7 9-14 0z" fill="#6cc5f0"/>`,
+  wink: cEye(72, { pupil: 9 }) + `<path ${line} d="M114 90q14-14 28 0"/>`,
+};
+const C_MOUTHS = {
+  cat: `<path ${line} d="M84 112q8 9 16 0 8 9 16 0"/>`,
+  flat: `<path ${line} d="M88 117h24"/>`,
+  sad: `<path ${line} d="M86 121q14-11 28 0"/>`,
+  open: `<path d="M83 112h34q0 22-17 22t-17-22z" fill="#8e2a45" ${outline}/><path d="M87 114l4 7 4-7zM105 114l4 7 4-7z" fill="#fff"/>`,
+  scream: `<ellipse cx="100" cy="122" rx="12" ry="15" fill="#8e2a45" ${outline}/>`,
+  tongue: `<path d="M100 117h14v10q-7 10-14 0z" fill="#ff8fa3" ${outline}/><path ${line} d="M86 116h30"/>`,
+};
+const cDown = cPaw(74, 162) + cPaw(126, 162);
+
+const CAT_DESIGNS = {
+  'cat-nowork': { eyes: 'tired', mouth: 'flat', paws: '', pose: 'translate(0 24)', extra: `<path d="M14 160h172v24H14z" fill="#a9744a" ${outline}/>` + cPaw(38, 154, -80) + cPaw(162, 154, 80) + `<path ${stroke('#9fb4d0')} d="M88 34q-8-8 0-15t0-14M112 34q-8-8 0-15t0-14"/>` },
+  'cat-salary': { eyes: 'round', mouth: 'sad', paws: '', extra: `<path d="M62 152h76q-4 30-22 32H84q-18-2-22-32z" fill="#4c9bd6" ${outline}/><ellipse cx="100" cy="152" rx="38" ry="9" fill="#2f6f9f" ${outline}/>` + cPaw(58, 160, 14) + cPaw(142, 160, -14) },
+  'cat-offwork': { eyes: 'happy', mouth: 'open', paws: cPaw(46, 136, -45) + cPaw(152, 156, 30), pose: 'rotate(9 100 120)', extra: `<path ${stroke('#9fb4d0')} d="M4 84h24M2 108h18M6 172h30"/><path d="M152 158v-9h20v9" ${stroke(INK, 5)}/><path d="M138 158h48v28h-48z" fill="#a9744a" ${outline}/><path ${stroke('#ffd54a', 5)} d="M162 168v7"/>` },
+  'cat-seen': { eyes: 'sideLid', mouth: 'flat', paws: cPaw(74, 162), extra: `<g transform="rotate(10 152 146)"><path d="M134 114h36v62h-36z" fill="#26222f" ${outline}/><path d="M139 122h26v44h-26z" fill="#8fd3a8"/><path d="M143 128h14v8h-14zM147 142h14v8h-14z" fill="#fff"/></g>` + cPaw(146, 168, -20) },
+  'cat-dead': { eyes: 'dead', mouth: 'tongue', paws: cDown, pose: 'translate(4 188) rotate(-90) scale(.84)', extra: `<path d="M152 66q-4-42 18-42t18 42q-5-7-9 0-5-7-9 0-5-7-9 0-5-7-9 0z" fill="#fff" ${stroke(INK, 4).replace('fill="none" ', '')}/><g fill="${INK}"><circle cx="164" cy="43" r="3"/><circle cx="176" cy="43" r="3"/></g>` },
+  'cat-what': { eyes: 'shock', mouth: 'scream', paws: cPaw(44, 138, -14) + cPaw(156, 138, 14), extra: `<path ${stroke('#ffd54a', 6)} d="M100 22V6M76 26l-7-14M124 26l7-14"/>` },
+  'cat-nono': { eyes: 'tired', mouth: 'sad', paws: cPaw(74, 162) + cPaw(168, 128, 12), extra: `<path ${stroke('#f2b134')} d="M146 112q-5 12 0 24M190 112q5 12 0 24"/>` },
+  'cat-hard': { eyes: 'cry', mouth: 'sad', paws: cPaw(40, 66, 24) + cPaw(160, 66, -24), extra: '' },
+  'cat-eat': { eyes: 'happy', mouth: 'open', paws: '', extra: `<path d="M72 42l-5-31 19 13 14-20 14 20 19-13-5 31z" fill="#ffd54a" ${outline}/><path d="M64 154q4-24 36-24t36 24z" fill="#fff" ${outline}/><path d="M60 153h80q-4 31-26 32H86q-22-1-26-32z" fill="#d8344f" ${outline}/><path ${stroke('#a9744a', 5)} d="M120 138l38-34M128 143l40-30"/>` + cPaw(58, 166, 14) + cPaw(144, 162, -14) },
+  'cat-boss': { eyes: 'side', mouth: 'flat', paws: '', extra: `<path d="M50 134h100l8 50H42z" fill="#b4c3d6" ${outline}/><circle cx="100" cy="158" r="7" fill="#fff"/>` + cPaw(46, 170) + cPaw(154, 170) + `<path d="M172 54q-12 17 0 21 12-4 0-21z" fill="#6cc5f0"/>` },
+  'cat-friday': { eyes: 'happy', mouth: 'open', paws: cPaw(32, 126, -22) + cPaw(168, 126, 22), extra: `<path d="M78 46L102 4l20 42q-22 8-44 0z" fill="#e8678a" ${outline}/><path ${stroke('#ffd54a', 5)} d="M90 32l22 6"/><circle cx="102" cy="6" r="6" fill="#ffd54a"/><g fill="#6cc5f0"><circle cx="22" cy="46" r="5"/><circle cx="180" cy="84" r="5"/></g><g fill="#ffd54a"><circle cx="38" cy="22" r="5"/><circle cx="172" cy="28" r="5"/></g><g fill="#7ed6a0"><circle cx="14" cy="82" r="5"/><circle cx="150" cy="12" r="5"/></g>` },
+  'cat-great': { eyes: 'wink', mouth: 'cat', paws: cPaw(74, 162), extra: `<path d="M150 138v-24q0-10 8-10t8 10v14h12q8 0 7 8l-4 22q-2 7-9 7h-22z" fill="#fff" ${outline}/><path ${stroke(INK, 3.5)} d="M168 140h14M167 152h13"/><path ${stroke('#f2b134')} d="M180 96l7-8M186 110l9-3"/>` },
+};
+
+function renderCat({ id, label }) {
+  const d = CAT_DESIGNS[id];
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 220" width="200" height="220" role="img" aria-label="社畜貓貼圖：${label}">
+<g transform="${d.pose || 'translate(0 0)'}">
+<path d="M56 182q-5-54 44-54t44 54z" fill="#dce8f5" ${outline}/>
+<path d="M92 136h16l-3 10 8 26-13 10-13-10 8-26z" fill="#3f74c9" ${stroke(INK, 4).replace('fill="none" ', '')}/>
+<path d="M42 78L38 24q24 4 42 24zM158 78l4-54-14 9-3 8-8-4q-10 5-17 11z" fill="${SLATE}" ${outline}/>
+<path d="M50 58l-2-22q12 4 20 14zM148 58l1-14-12 6z" fill="#f4a9bd"/>
+<path d="M100 42c42 0 66 20 66 49 0 31-28 45-66 45s-66-14-66-45c0-29 24-49 66-49z" fill="${SLATE}" ${outline}/>
+<path d="M100 62q7 28 22 38 20 8 17 23-16 10-39 10t-39-10q-3-15 17-23 15-10 22-38z" fill="#fff"/>
+<path ${stroke(SLATE_DARK, 6)} d="M86 50v9M100 48v9M114 50v9"/>
+<path ${stroke(INK, 3.5)} d="M44 108l-24-5M45 117l-23 5M156 108l24-5M155 117l23 5"/>
+${C_EYES[d.eyes]}
+<path d="M93 101h14l-7 8z" fill="#e8678a" ${stroke(INK, 3).replace('fill="none" ', '')}/>
+${C_MOUTHS[d.mouth]}
+${d.paws}
+</g>
+${d.extra}
+${caption(label)}
+</svg>
+`;
+}
+
 function renderShiba({ id, label }) {
   const d = DESIGNS[id];
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 220" width="200" height="220" role="img" aria-label="柴柴貼圖：${label}">
@@ -151,7 +219,7 @@ ${caption(label)}
 
 fs.mkdirSync(OUT, { recursive: true });
 STICKERS.forEach((s) => {
-  const render = BUNNY_DESIGNS[s.id] ? renderBunny : renderShiba;
+  const render = BUNNY_DESIGNS[s.id] ? renderBunny : CAT_DESIGNS[s.id] ? renderCat : renderShiba;
   fs.writeFileSync(path.join(OUT, `${s.id}.svg`), render(s));
 });
 console.log(`Wrote ${STICKERS.length} stickers to ${OUT}`);

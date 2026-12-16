@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 220" width="200" height="220" role="img" aria-label="社畜貓貼圖：讚啦！">
+<g transform="translate(0 0)">
+<path d="M56 182q-5-54 44-54t44 54z" fill="#dce8f5" stroke="#4a2c1a" stroke-width="5" stroke-linejoin="round"/>
+<path d="M92 136h16l-3 10 8 26-13 10-13-10 8-26z" fill="#3f74c9" stroke="#4a2c1a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M42 78L38 24q24 4 42 24zM158 78l4-54-14 9-3 8-8-4q-10 5-17 11z" fill="#6f7f99" stroke="#4a2c1a" stroke-width="5" stroke-linejoin="round"/>
+<path d="M50 58l-2-22q12 4 20 14zM148 58l1-14-12 6z" fill="#f4a9bd"/>
+<path d="M100 42c42 0 66 20 66 49 0 31-28 45-66 45s-66-14-66-45c0-29 24-49 66-49z" fill="#6f7f99" stroke="#4a2c1a" stroke-width="5" stroke-linejoin="round"/>
+<path d="M100 62q7 28 22 38 20 8 17 23-16 10-39 10t-39-10q-3-15 17-23 15-10 22-38z" fill="#fff"/>
+<path fill="none" stroke="#4f5d75" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" d="M86 50v9M100 48v9M114 50v9"/>
+<path fill="none" stroke="#4a2c1a" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" d="M44 108l-24-5M45 117l-23 5M156 108l24-5M155 117l23 5"/>
+<ellipse cx="72" cy="86" rx="16" ry="14" fill="#ffe27a" stroke="#4a2c1a" stroke-width="5" stroke-linejoin="round"/><ellipse cx="72" cy="86" rx="6.3" ry="9" fill="#4a2c1a"/><path fill="none" stroke="#4a2c1a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M114 90q14-14 28 0"/>
+<path d="M93 101h14l-7 8z" fill="#e8678a" stroke="#4a2c1a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path fill="none" stroke="#4a2c1a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M84 112q8 9 16 0 8 9 16 0"/>
+<g transform="translate(74 162) rotate(0)"><ellipse rx="14" ry="17" fill="#fff" stroke="#4a2c1a" stroke-width="5" stroke-linejoin="round"/><path fill="none" stroke="#4a2c1a" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" d="M-5-15v7M5-15v7"/></g>
+</g>
+<path d="M150 138v-24q0-10 8-10t8 10v14h12q8 0 7 8l-4 22q-2 7-9 7h-22z" fill="#fff" stroke="#4a2c1a" stroke-width="5" stroke-linejoin="round"/><path fill="none" stroke="#4a2c1a" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" d="M168 140h14M167 152h13"/><path fill="none" stroke="#f2b134" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M180 96l7-8M186 110l9-3"/>
+<text x="100" y="208" text-anchor="middle" font-family="'Microsoft JhengHei','PingFang TC','Noto Sans TC','Noto Sans CJK TC',sans-serif" font-size="30" font-weight="900" fill="#4a2c1a" stroke="#fff" stroke-width="8" stroke-linejoin="round" paint-order="stroke">讚啦！</text>
+</svg>

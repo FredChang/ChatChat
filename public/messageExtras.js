@@ -33,9 +33,25 @@ const BUNNY_STICKERS = [
   { id: 'bunny-pay', label: '錢還來' },
 ];
 
+const CAT_STICKERS = [
+  { id: 'cat-nowork', label: '不想上班' },
+  { id: 'cat-salary', label: '薪水呢？' },
+  { id: 'cat-offwork', label: '下班！' },
+  { id: 'cat-seen', label: '已讀不回' },
+  { id: 'cat-dead', label: '裝死中' },
+  { id: 'cat-what', label: '蝦毀？！' },
+  { id: 'cat-nono', label: '母湯喔' },
+  { id: 'cat-hard', label: '我太難了' },
+  { id: 'cat-eat', label: '吃飯皇帝大' },
+  { id: 'cat-boss', label: '老闆在看' },
+  { id: 'cat-friday', label: '終於週五' },
+  { id: 'cat-great', label: '讚啦！' },
+];
+
 export const STICKER_PACKS = [
   { id: 'shiba', name: '🐕 柴柴', stickers: SHIBA_STICKERS },
   { id: 'bunny', name: '🐰 嘴砲兔', stickers: BUNNY_STICKERS },
+  { id: 'cat', name: '🐱 社畜貓', stickers: CAT_STICKERS },
 ];
 
 export const STICKERS = STICKER_PACKS.flatMap((pack) => pack.stickers);
