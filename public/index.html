@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ChatChat — 雙視窗多人聊天室 & 直白英文教練</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -17,7 +17,7 @@
         <div class="brand-logo">CC</div>
         <div>
           <h1>ChatChat</h1>
-          <p>雙視窗聊天 · 傳檔 · 直白英文</p>
+          <p>Supabase 雙視窗 · 傳檔 · 直白英文</p>
         </div>
       </div>
 
@@ -25,9 +25,9 @@
         <div id="myAvatar" class="avatar">U</div>
         <div class="user-card-info">
           <div id="myNicknameDisplay" class="user-name">Guest</div>
-          <div class="user-status"><span class="dot online"></span>已連線</div>
+          <div id="connectionStatus" class="user-status"><span class="dot offline"></span>未連線</div>
         </div>
-        <button id="editProfileBtn" class="icon-btn" title="編輯個人資料">✏️</button>
+        <button id="editProfileBtn" class="icon-btn" title="編輯暱稱">✏️</button>
       </div>
 
       <div class="sidebar-section">
@@ -46,9 +46,9 @@
       </div>
 
       <div class="sidebar-footer">
-        <button id="openAiSettingsBtn" class="settings-btn">
-          <span>✨ AI 直白英文設定</span>
-          <span id="aiKeyBadge" class="badge badge-warn">未設定 Key</span>
+        <button id="openSettingsBtn" class="settings-btn">
+          <span>☁️ Supabase 連線設定</span>
+          <span id="connBadge" class="badge badge-warn">未設定</span>
         </button>
       </div>
     </aside>
@@ -68,7 +68,8 @@
             <input type="checkbox" id="autoCoachToggle" />
             <span>自動英文對照</span>
           </label>
-          <button id="headerAiBtn" class="outline-btn">🔑 API Key</button>
+          <button id="copyInviteBtn" class="outline-btn" title="複製含 Supabase 連線設定的邀請網址給朋友">🔗 邀請好友</button>
+          <button id="headerSettingsBtn" class="outline-btn">⚙️ 連線設定</button>
         </div>
       </header>
 
@@ -90,7 +91,7 @@
             <div id="emptyState" class="empty-state">
               <div class="empty-icon">💬</div>
               <h3>歡迎來到 ChatChat 雙視窗聊天室！</h3>
-              <p>左邊保留原聊天內容、圖片與檔案；<br />右邊即時將<strong>中文轉成直白英文</strong>，並將<strong>英文校正為直白簡單的說法</strong>。</p>
+              <p>左邊保留原聊天內容、圖片與檔案；<br />右邊即時透過 Supabase 後端共用 AI Key，將<strong>中文轉成直白英文</strong>、<strong>英文校正為直白簡單的說法</strong>。</p>
             </div>
             <div id="messagesList" class="messages-list"></div>
           </div>
@@ -101,7 +102,7 @@
         <section class="pane coach-pane" aria-label="直白英文對照視窗">
           <div class="pane-subheader">
             <span class="pane-title">✨ 逐句直白英文視窗</span>
-            <span class="pane-hint">中文翻直白英文 · 英文校正優化</span>
+            <span class="pane-hint">後端共用 AI Key · 中文翻英 & 英文校正</span>
           </div>
           <div id="coachContainer" class="coach-container">
             <div id="coachEmptyState" class="empty-state">
@@ -123,7 +124,7 @@
         <div id="draftCoachBody" class="draft-coach-body"></div>
       </div>
 
-      <!-- Composer (Shared Bottom Bar) -->
+      <!-- Composer -->
       <footer class="composer-wrap">
         <div id="pendingAttachment" class="pending-attachment hidden"></div>
         <div class="composer-bar">
@@ -143,13 +144,13 @@
       <div id="dropOverlay" class="drop-overlay hidden">
         <div class="drop-overlay-box">
           <div class="drop-icon">📂</div>
-          <p>放開滑鼠即可上傳圖片或檔案</p>
+          <p>放開滑鼠即可上傳圖片或檔案至 Supabase Storage</p>
         </div>
       </div>
     </main>
   </div>
 
-  <!-- Profile / Join Modal -->
+  <!-- Profile Modal -->
   <div id="profileModal" class="modal hidden">
     <div class="modal-card">
       <h3>👋 設定你的聊天室暱稱</h3>
@@ -191,39 +192,27 @@
     </div>
   </div>
 
-  <!-- AI Settings Modal -->
-  <div id="aiModal" class="modal hidden">
+  <!-- Supabase Settings Modal -->
+  <div id="settingsModal" class="modal hidden">
     <div class="modal-card">
-      <h3>✨ AI 直白英文翻譯 & 校正設定</h3>
-      <p class="modal-sub">API Key 僅儲存在您的瀏覽器本機 (`localStorage`)，不會上傳或保存至 GitHub。</p>
-      <div id="serverKeyNotice" class="info-banner hidden"></div>
-      <form id="aiForm">
+      <h3>☁️ Supabase 連線設定</h3>
+      <p class="modal-sub">請填入 Supabase 專案的 <strong>Project URL</strong> 與 <strong>anon public key</strong>。AI 翻譯／校正金鑰已安全保存在 Supabase Edge Function Secrets，不需在瀏覽器填寫。</p>
+      <form id="settingsForm">
         <label class="form-field">
-          <span>AI 服務商 (Provider)</span>
-          <select id="aiProviderSelect">
-            <option value="gemini">Google Gemini (推薦，有免費額度)</option>
-            <option value="openai">OpenAI / 相容 API (Groq / OpenRouter 等)</option>
-          </select>
+          <span>Supabase Project URL</span>
+          <input type="url" id="sbUrlInput" required placeholder="https://xxxxxxxxxxxx.supabase.co" />
         </label>
         <label class="form-field">
-          <span>API Key</span>
-          <input type="password" id="aiApiKeyInput" autocomplete="off" placeholder="貼上您的 API Key（留空則使用伺服器 .env 設定）" />
-        </label>
-        <label class="form-field" id="aiBaseUrlField">
-          <span>OpenAI 相容 Base URL（選填）</span>
-          <input type="url" id="aiBaseUrlInput" placeholder="https://api.openai.com/v1" />
-        </label>
-        <label class="form-field">
-          <span>模型名稱（選填，留空使用預設）</span>
-          <input type="text" id="aiModelInput" placeholder="Gemini 預設 gemini-2.5-flash / OpenAI 預設 gpt-4o-mini" />
+          <span>Supabase Anon Public Key</span>
+          <input type="text" id="sbAnonKeyInput" required autocomplete="off" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." />
         </label>
         <label class="checkbox-field">
-          <input type="checkbox" id="aiAutoCheckInput" />
+          <input type="checkbox" id="autoCoachModalInput" />
           <span>自動將每句中文翻成直白英文，並校正優化每句英文</span>
         </label>
         <div class="modal-actions">
-          <button type="button" class="outline-btn" data-close-modal="aiModal">取消</button>
-          <button type="submit" class="primary-btn">儲存設定</button>
+          <button type="button" class="outline-btn" data-close-modal="settingsModal">取消</button>
+          <button type="submit" class="primary-btn">儲存並連線</button>
         </div>
       </form>
     </div>
@@ -238,7 +227,7 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/socket.io/socket.io.js"></script>
-  <script type="module" src="/app.js"></script>
+  <script src="./config.js"></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>

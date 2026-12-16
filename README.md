@@ -1,113 +1,107 @@
-# ChatChat — 雙視窗多人即時聊天室 & 直白英文教練
+# ChatChat — Supabase 雙視窗多人聊天室 & 直白英文教練
 
-一個專為 **2 人以上即時交流與英文練習** 設計的開源聊天室應用。採用**左右雙視窗對照設計**：
-
-- **左視窗（原聊天對話）**：維持乾淨的即時對話流，支援文字、圖片預覽（可拖曳與 `Ctrl+V` 貼圖）與各類檔案安全下載。
-- **右視窗（逐句直白英文視窗）**：透過 API Key 即時分析左邊每一句對話：
-  - **中文內容** → 自動翻譯成**最直白、口語、簡單的英文（Plain & Simple）**。
-  - **英文／中英夾雜內容** → 自動提供**文法校正（Corrected）**並優化成**更直白簡單的英文說法**，附上繁體中文解析與重點句型。
+一個專為 **2 人以上桌面／網頁即時交流與英文練習** 設計的開源聊天室應用。採用 **Supabase 全託管後端**（Realtime + Postgres + Storage + Edge Function），前端可直接部署在 **GitHub Pages**，**不需另外架設 Node.js 主機**，且 AI API Key 安全保存在 Supabase 後端共用。
 
 ---
 
 ## ✨ 主要功能
 
-- **左右雙視窗 & 雙向點擊定位**：
-  - 左欄專注溝通與傳檔（純傳圖/傳檔不佔右欄版面）；右欄逐句對照呈現直白英文與複製按鈕。
-  - 點擊任一側的訊息或英文卡片，另一側會自動平滑捲動並高亮對應句子。
-  - 手機窄螢幕自動切換成「💬 原聊天室」／「✨ 直白英文視窗」分頁。
-- **多人即時聊天（WebSocket / Socket.IO）**：支援 2 人以上同時在線、顯示線上成員清單、輸入中提示（Typing Indicator），並支援自訂與切換多個聊天室。
-- **文字、圖片與檔案傳輸**：
-  - 支援點擊上傳、拖曳檔案至視窗、以及 `Ctrl+V` 直接貼上剪貼簿截圖。
-  - 圖片支援聊天室內即時縮圖預覽與點擊放大（Lightbox）及原圖下載。
-  - 一般檔案（含 `.svg` 等）透過安全的下載標頭（`Content-Disposition: attachment` 與 `X-Content-Type-Options: nosniff`）提供下載。
-- **彈性 API Key 設定 & 送出前預覽**：
-  - 支援 **Google Gemini API**（推薦）與 **OpenAI / 相容 API**（OpenAI、Groq、OpenRouter 等），可由使用者在網頁右上角自行輸入（僅存於瀏覽器 `localStorage`），也可由架設者在伺服器 `.env` 統一設定。
-  - 輸入欄提供「✨ 檢查 / 翻譯」按鈕，可在送出前先將中文草稿翻成直白英文，或先校正英文草稿後一鍵套用。
+- **左右雙視窗對照（桌面寬螢幕最佳化）**：
+  - **左視窗（💬 原聊天對話）**：維持乾淨的文字氣泡、圖片縮圖預覽（Lightbox 放大＋原圖下載）與檔案下載，支援拖曳與 `Ctrl+V` 貼上剪貼簿圖片。
+  - **右視窗（✨ 逐句直白英文視窗）**：透過 Supabase Edge Function 共用後端 AI Key，自動將**中文翻譯成最直白簡單的英文**，並將**英文校正並優化成直白口語說法**，附上繁中解析與一鍵複製按鈕。
+  - **雙向點擊定位**：點擊任一側的訊息或卡片，另一側會自動平滑捲動並高亮對應句子；手機窄螢幕自動切換為分頁顯示。
+- **2 人以上即時同步（Supabase Realtime）**：
+  - 即時新訊息與 AI 英文卡片同步（Postgres Changes）。
+  - 即時線上成員列表（Presence）與輸入中提示（Broadcast）。
+  - 支援多聊天室切換與自訂新增聊天室。
+- **送出前預覽檢查**：輸入框點擊「✨ 檢查 / 翻譯」，送出前即可先看直白英文版並一鍵套用。
 
 ---
 
-## 🚀 快速開始（本機執行）
+## 🛠️ Supabase 後端設定步驟（只需設定一次）
 
-需求環境：**Node.js >= 18**
+### 1. 建立資料表、Realtime 與檔案儲存空間
+1. 登入 [Supabase](https://supabase.com/) 並建立一個新專案。
+2. 進入專案左側 **SQL Editor** → **New query**。
+3. 複製本專案 [`supabase/schema.sql`](supabase/schema.sql) 的全部內容貼上並點擊 **Run**。
+   - 這會自動建立 `rooms`、`messages` 資料表、預設聊天室、Realtime 訂閱權限、RLS 安全規則，以及 20MB 上限的 `chat-uploads` Storage Bucket。
 
+### 2. 部署 Edge Function 與設定共用 AI API Key
+共有兩種方式可將共用 AI 金鑰安全存放在 Supabase 後端（不會暴露給瀏覽器或 GitHub）：
+
+#### 方式 A：使用 Supabase CLI（推薦）
 ```bash
-# 1. 安裝相依套件
-npm install
+# 1. 登入與連結你的 Supabase 專案（可在 Project Settings -> General 找到 Reference ID）
+npx supabase login
+npx supabase link --project-ref <你的_PROJECT_REF>
 
-# 2. （選填）複製環境變數範本並填入預設 API Key
-cp .env.example .env
+# 2. 設定後端共用的 AI API Key（擇一設定 Gemini 或 OpenAI）
+# 若使用 Google Gemini（推薦）：
+npx supabase secrets set AI_PROVIDER=gemini GEMINI_API_KEY=你的_GEMINI_API_KEY
 
-# 3. 啟動伺服器
-npm start
+# 若使用 OpenAI 或相容 API：
+# npx supabase secrets set AI_PROVIDER=openai OPENAI_API_KEY=你的_KEY OPENAI_BASE_URL=https://api.openai.com/v1 AI_MODEL=gpt-4o-mini
+
+# 3. 部署 english-coach Edge Function
+npx supabase functions deploy english-coach --no-verify-jwt
 ```
+> **說明**：加上 `--no-verify-jwt` 可同時相容新版 `sb_publishable_...` 與傳統 JWT `anon` 金鑰呼叫。
 
-啟動後在瀏覽器開啟 `http://localhost:3000`（若要讓同區域網路的另一位朋友連線，可用您的區網 IP，例如 `http://192.168.x.x:3000`）。
+#### 方式 B：使用 Supabase Dashboard 網頁操作
+1. 進入 **Edge Functions** → 建立名為 `english-coach` 的 Function，貼上 [`supabase/functions/english-coach/index.ts`](supabase/functions/english-coach/index.ts) 的程式碼並部署（若專案使用新版 publishable key，請關閉 Enforce JWT Verification）。
+2. 進入 **Edge Functions** → **Secrets**（或 Project Settings → Edge Functions Secrets），新增：
+   - `AI_PROVIDER`：`gemini`（或 `openai`）
+   - `GEMINI_API_KEY`：你的 Gemini 金鑰（或設定 `OPENAI_API_KEY`）
 
-### 執行自動化測試
+---
+
+## 🌐 啟用 GitHub Pages 並邀請朋友聊天
+
+本專案已內建 [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml)：
+
+1. 到你的 GitHub 倉庫（`https://github.com/FredChang/ChatChat`）→ **Settings** → **Pages**。
+2. 在 **Build and deployment** → **Source** 選擇 **GitHub Actions**。
+3. 稍候約 1 分鐘，即可在該頁面看到你的公開網址（例如 `https://fredchang.github.io/ChatChat/`）。
+4. 打開網址後：
+   - 點擊「⚙️ 連線設定」，填入 Supabase **Project Settings → API** 中的 **Project URL** 與 **anon public key**（可放心公開於前端搭配 RLS 使用）。
+   - 或直接將這兩個公開連線值填入 [`public/config.js`](public/config.js) 後 push 到 GitHub，所有人打開網址就會自動連線。
+5. 設定好後，點右上角 **「🔗 邀請好友」** 即可複製一鍵連線網址給朋友！
+
+### 💡 當作桌面應用使用（免額外打包）
+在 Windows Edge 或 Chrome 打開聊天室網址後，點瀏覽器右上角選單 → **「應用程式」→「將此網站安裝為應用程式」**，即可釘選在工作列與桌面，以獨立雙視窗視窗運作。
+
+---
+
+## 🧪 本機預覽與測試
 
 ```bash
+# 本機靜態預覽（http://localhost:3000）
+npm start
+
+# 執行單元與設定檔完整性測試
 npm test
 ```
-
----
-
-## 🔑 API Key 設定方式
-
-本專案提供兩種設定方式，擇一或並用皆可：
-
-1. **使用者端設定（推薦多人各自使用自己的額度）**：
-   進入聊天室後點擊右上角 **「🔑 API Key」**，選擇 `Google Gemini` 或 `OpenAI / 相容 API` 並貼上 Key。該 Key 僅儲存在您自己的瀏覽器 `localStorage` 中，不會寫入資料庫或 GitHub。
-2. **伺服器端設定（`.env`）**：
-   在專案根目錄建立 `.env`（參考 `.env.example`）：
-   ```env
-   PORT=3000
-   AI_PROVIDER=gemini
-   GEMINI_API_KEY=你的_GEMINI_API_KEY
-   ```
-   `.gitignore` 已預設忽略 `.env`、`uploads/`（保留 `.gitkeep`）與 `data/`（保留 `.gitkeep`），確保您上傳到 GitHub 時不會外洩任何金鑰或聊天記錄。
-
----
-
-## ☁️ 上傳到 GitHub 與雲端部署
-
-### 1. 上傳至 GitHub
-
-```bash
-git init
-git add .
-git commit -m "feat: dual-pane ChatChat multi-user chatroom with AI English coach"
-git branch -M main
-git remote add origin https://github.com/<你的帳號>/<你的倉庫名稱>.git
-git push -u origin main
-```
-
-### 2. 讓遠端朋友一起聊天（免費/簡易部署建議）
-
-因為聊天室需要長期運行的 WebSocket 與檔案上傳後端，GitHub Pages 僅支援靜態網頁，建議將此 GitHub 倉庫直接連接至支援 Node.js 的雲端平台（皆支援從 GitHub 自動部署）：
-
-- **Render / Railway / Zeabur / Fly.io**：
-  - Build Command：`npm install`
-  - Start Command：`npm start`
-  - 若需伺服器端預設 AI Key，於平台的 Environment Variables 加入 `GEMINI_API_KEY`（或 `OPENAI_API_KEY`）即可。
 
 ---
 
 ## 📁 專案結構
 
 ```text
+├── .github/workflows/
+│   └── deploy-pages.yml               # 自動部署 public/ 至 GitHub Pages
 ├── public/
-│   ├── index.html      # 雙視窗聊天室前端介面
-│   ├── styles.css      # 雙視窗 RWD 響應式樣式
-│   └── app.js          # Socket.IO 連線、傳檔、雙視窗同步定位與排隊 AI 校正
-├── src/
-│   ├── server.js       # Express + Socket.IO + Multer 檔案上傳伺服器
-│   ├── aiCoach.js      # 中英文偵測與 Gemini / OpenAI 直白翻譯校正串接
-│   ├── storage.js      # 聊天室與訊息歷史儲存
-│   └── config.js       # 環境變數設定讀取
-├── tests/
-│   ├── aiCoach.test.js # AI 翻譯/校正模組單元測試
-│   └── server.test.js  # 多人 WebSocket、雙向分析、傳檔安全與端點整合測試
-├── .env.example        # 環境變數範本
-├── .gitignore          # 排除 node_modules、.env、執行期上傳檔與資料
-└── package.json
+│   ├── index.html                     # 雙視窗聊天室前端頁面
+│   ├── styles.css                     # 雙視窗 RWD 樣式
+│   ├── config.js                      # 可選填的公開 Supabase URL / Anon Key
+│   ├── coachUtils.js                  # 中英文偵測、檔名與圖片安全過濾共用模組
+│   └── app.js                         # Supabase Realtime、Storage 與雙視窗同步邏輯
+├── supabase/
+│   ├── schema.sql                     # Postgres 資料表、Realtime、RLS 與 Storage 設定
+│   └── functions/english-coach/
+│       └── index.ts                   # 保護共用 AI API Key 的 Edge Function
+├── scripts/
+│   └── dev-server.js                  # 零相依本機靜態預覽伺服器
+└── tests/
+    ├── coachUtils.test.js             # 工具函式與安全過濾測試
+    └── supabaseArtifacts.test.js      # GitHub Pages 相對路徑與 Supabase 設定檢查
 ```

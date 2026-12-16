@@ -1,3 +1,14 @@
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+import {
+  hasCoachableText,
+  detectInputType,
+  containsEnglish,
+  sanitizeFilename,
+  isSafeInlineImage,
+  normalizeRoomId,
+  isValidSupabaseUrl,
+} from './coachUtils.js';
+
 const AVATAR_COLORS = [
   '#6366f1',
   '#06b6d4',
@@ -10,26 +21,72 @@ const AVATAR_COLORS = [
 ];
 
 const STORAGE_KEYS = {
-  profile: 'chatchat_profile_v1',
-  aiSettings: 'chatchat_ai_settings_v1',
-  currentRoom: 'chatchat_room_v1',
+  profile: 'chatchat_profile_v2',
+  supabase: 'chatchat_supabase_v2',
+  prefs: 'chatchat_prefs_v2',
+  currentRoom: 'chatchat_room_v2',
+  clientId: 'chatchat_client_id_v2',
 };
 
+const STORAGE_BUCKET = 'chat-uploads';
+
+function getOrCreateClientId() {
+  let id = localStorage.getItem(STORAGE_KEYS.clientId);
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem(STORAGE_KEYS.clientId, id);
+  }
+  return id;
+}
+
+function loadJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function resolveInitialSupabaseConfig() {
+  const params = new URLSearchParams(window.location.search);
+  const urlParam = params.get('sb_url');
+  const keyParam = params.get('sb_key');
+
+  if (urlParam && keyParam && isValidSupabaseUrl(urlParam)) {
+    const cfg = { url: urlParam.trim().replace(/\/+$/, ''), anonKey: keyParam.trim() };
+    localStorage.setItem(STORAGE_KEYS.supabase, JSON.stringify(cfg));
+    // Clean sensitive-looking query params from address bar after saving
+    const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+    window.history.replaceState({}, '', cleanUrl);
+    return cfg;
+  }
+
+  const saved = loadJson(STORAGE_KEYS.supabase, null);
+  if (saved?.url && saved?.anonKey) {
+    return saved;
+  }
+
+  const globalCfg = window.CHATCHAT_CONFIG || {};
+  if (globalCfg.SUPABASE_URL && globalCfg.SUPABASE_ANON_KEY) {
+    return {
+      url: String(globalCfg.SUPABASE_URL).trim().replace(/\/+$/, ''),
+      anonKey: String(globalCfg.SUPABASE_ANON_KEY).trim(),
+    };
+  }
+
+  return { url: '', anonKey: '' };
+}
+
 const state = {
-  socket: null,
+  clientId: getOrCreateClientId(),
+  supabaseConfig: resolveInitialSupabaseConfig(),
+  supabase: null,
+  roomChannel: null,
+  roomsChannel: null,
   profile: loadJson(STORAGE_KEYS.profile, null),
-  ai: loadJson(STORAGE_KEYS.aiSettings, {
-    provider: 'gemini',
-    apiKey: '',
-    baseUrl: 'https://api.openai.com/v1',
-    model: '',
-    autoCoach: true,
-  }),
-  serverCapabilities: {
-    hasServerGeminiKey: false,
-    hasServerOpenAiKey: false,
-    maxFileSizeMb: 20,
-  },
+  prefs: loadJson(STORAGE_KEYS.prefs, { autoCoach: true }),
+  maxFileSizeMb: Number(window.CHATCHAT_CONFIG?.MAX_FILE_SIZE_MB || 20),
   rooms: [],
   currentRoomId: localStorage.getItem(STORAGE_KEYS.currentRoom) || 'general',
   messages: [],
@@ -42,21 +99,22 @@ const state = {
   highlightedMessageId: null,
 };
 
-// DOM references
 const el = {
   sidebar: document.getElementById('sidebar'),
   sidebarBackdrop: document.getElementById('sidebarBackdrop'),
   mobileMenuBtn: document.getElementById('mobileMenuBtn'),
   myAvatar: document.getElementById('myAvatar'),
   myNicknameDisplay: document.getElementById('myNicknameDisplay'),
+  connectionStatus: document.getElementById('connectionStatus'),
   editProfileBtn: document.getElementById('editProfileBtn'),
   roomList: document.getElementById('roomList'),
   newRoomBtn: document.getElementById('newRoomBtn'),
   userList: document.getElementById('userList'),
   onlineCount: document.getElementById('onlineCount'),
-  openAiSettingsBtn: document.getElementById('openAiSettingsBtn'),
-  headerAiBtn: document.getElementById('headerAiBtn'),
-  aiKeyBadge: document.getElementById('aiKeyBadge'),
+  openSettingsBtn: document.getElementById('openSettingsBtn'),
+  headerSettingsBtn: document.getElementById('headerSettingsBtn'),
+  copyInviteBtn: document.getElementById('copyInviteBtn'),
+  connBadge: document.getElementById('connBadge'),
   autoCoachToggle: document.getElementById('autoCoachToggle'),
   currentRoomName: document.getElementById('currentRoomName'),
   currentRoomDesc: document.getElementById('currentRoomDesc'),
@@ -88,31 +146,18 @@ const el = {
   createRoomForm: document.getElementById('createRoomForm'),
   newRoomNameInput: document.getElementById('newRoomNameInput'),
   newRoomDescInput: document.getElementById('newRoomDescInput'),
-  aiModal: document.getElementById('aiModal'),
-  aiForm: document.getElementById('aiForm'),
-  aiProviderSelect: document.getElementById('aiProviderSelect'),
-  aiApiKeyInput: document.getElementById('aiApiKeyInput'),
-  aiBaseUrlField: document.getElementById('aiBaseUrlField'),
-  aiBaseUrlInput: document.getElementById('aiBaseUrlInput'),
-  aiModelInput: document.getElementById('aiModelInput'),
-  aiAutoCheckInput: document.getElementById('aiAutoCheckInput'),
-  serverKeyNotice: document.getElementById('serverKeyNotice'),
+  settingsModal: document.getElementById('settingsModal'),
+  settingsForm: document.getElementById('settingsForm'),
+  sbUrlInput: document.getElementById('sbUrlInput'),
+  sbAnonKeyInput: document.getElementById('sbAnonKeyInput'),
+  autoCoachModalInput: document.getElementById('autoCoachModalInput'),
   lightboxModal: document.getElementById('lightboxModal'),
   lightboxImg: document.getElementById('lightboxImg'),
   closeLightboxBtn: document.getElementById('closeLightboxBtn'),
   toast: document.getElementById('toast'),
 };
 
-function loadJson(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function showToast(msg, duration = 2600) {
+function showToast(msg, duration = 2800) {
   el.toast.textContent = msg;
   el.toast.classList.remove('hidden');
   clearTimeout(showToast._timer);
@@ -136,36 +181,21 @@ function formatTime(iso) {
   }
 }
 
-function hasEffectiveAiKey() {
-  if (state.ai.apiKey && state.ai.apiKey.trim()) return true;
-  if (state.ai.provider === 'openai') return state.serverCapabilities.hasServerOpenAiKey;
-  return state.serverCapabilities.hasServerGeminiKey;
-}
+function updateConnectionStatus(connected, label) {
+  el.autoCoachToggle.checked = Boolean(state.prefs.autoCoach);
+  el.connectionStatus.innerHTML = '';
+  const dot = document.createElement('span');
+  dot.className = `dot ${connected ? 'online' : 'offline'}`;
+  const text = document.createTextNode(label || (connected ? 'Supabase 已連線' : '尚未連線'));
+  el.connectionStatus.appendChild(dot);
+  el.connectionStatus.appendChild(text);
 
-function containsEnglishClient(text) {
-  if (!text) return false;
-  const cleaned = text.replace(/https?:\/\/\S+/gi, ' ').trim();
-  return /[A-Za-z]{2,}/.test(cleaned) || /(?:^|\s)[IaA](?:\s|[,.!?]|$)/.test(cleaned);
-}
-
-function hasCoachableTextClient(text) {
-  if (!text) return false;
-  const cleaned = text.replace(/https?:\/\/\S+/gi, ' ').trim();
-  return containsEnglishClient(cleaned) || /[\u4e00-\u9fff]/.test(cleaned);
-}
-
-function isCoachableMessage(msg) {
-  return Boolean(msg && (msg.hasCoachableText || hasCoachableTextClient(msg.text)));
-}
-
-function updateAiStatusBadge() {
-  el.autoCoachToggle.checked = Boolean(state.ai.autoCoach);
-  if (hasEffectiveAiKey()) {
-    el.aiKeyBadge.textContent = state.ai.apiKey ? '個人 Key 就緒' : '伺服器 Key 就緒';
-    el.aiKeyBadge.className = 'badge badge-ok';
+  if (connected) {
+    el.connBadge.textContent = '已連線';
+    el.connBadge.className = 'badge badge-ok';
   } else {
-    el.aiKeyBadge.textContent = '未設定 Key';
-    el.aiKeyBadge.className = 'badge badge-warn';
+    el.connBadge.textContent = state.supabaseConfig.url ? '未連線' : '未設定';
+    el.connBadge.className = 'badge badge-warn';
   }
 }
 
@@ -200,30 +230,11 @@ function openProfileModal() {
   el.nicknameInput.focus();
 }
 
-function openAiModal() {
-  el.aiProviderSelect.value = state.ai.provider || 'gemini';
-  el.aiApiKeyInput.value = state.ai.apiKey || '';
-  el.aiBaseUrlInput.value = state.ai.baseUrl || 'https://api.openai.com/v1';
-  el.aiModelInput.value = state.ai.model || '';
-  el.aiAutoCheckInput.checked = Boolean(state.ai.autoCoach);
-  toggleBaseUrlField();
-
-  if (state.serverCapabilities.hasServerGeminiKey || state.serverCapabilities.hasServerOpenAiKey) {
-    el.serverKeyNotice.textContent = '伺服器已配置預設 API Key，您可直接使用，或自行填入個人 API Key 覆蓋。';
-    el.serverKeyNotice.classList.remove('hidden');
-  } else {
-    el.serverKeyNotice.classList.add('hidden');
-  }
-
-  el.aiModal.classList.remove('hidden');
-}
-
-function toggleBaseUrlField() {
-  if (el.aiProviderSelect.value === 'openai') {
-    el.aiBaseUrlField.classList.remove('hidden');
-  } else {
-    el.aiBaseUrlField.classList.add('hidden');
-  }
+function openSettingsModal() {
+  el.sbUrlInput.value = state.supabaseConfig.url || '';
+  el.sbAnonKeyInput.value = state.supabaseConfig.anonKey || '';
+  el.autoCoachModalInput.checked = Boolean(state.prefs.autoCoach);
+  el.settingsModal.classList.remove('hidden');
 }
 
 function switchMobilePane(pane) {
@@ -268,6 +279,10 @@ function renderUsers(users) {
     li.appendChild(name);
     el.userList.appendChild(li);
   });
+}
+
+function isCoachableMessage(msg) {
+  return Boolean(msg && (msg.has_coachable_text || hasCoachableText(msg.text)));
 }
 
 function syncHighlightMessage(messageId, scrollTarget = 'both') {
@@ -349,7 +364,7 @@ function populateCoachBody(container, coach) {
 
 function buildCoachEntryElement(msg) {
   const card = document.createElement('article');
-  const isZhMode = msg.coach?.mode === 'zh-to-en' || (!msg.coach && msg.inputMode === 'zh-to-en');
+  const isZhMode = msg.coach?.mode === 'zh-to-en' || (!msg.coach && msg.input_mode === 'zh-to-en');
   card.className = `coach-entry-card ${isZhMode ? 'mode-zh' : ''}`;
   card.dataset.coachMessageId = msg.id;
 
@@ -369,14 +384,14 @@ function buildCoachEntryElement(msg) {
 
   const dot = document.createElement('span');
   dot.className = 'dot';
-  dot.style.background = msg.sender?.avatarColor || '#6366f1';
+  dot.style.background = msg.sender_color || '#6366f1';
 
   const name = document.createElement('span');
-  name.textContent = msg.sender?.nickname || 'Guest';
+  name.textContent = msg.sender_nickname || 'Guest';
 
   const time = document.createElement('span');
   time.className = 'coach-entry-time';
-  time.textContent = formatTime(msg.createdAt);
+  time.textContent = formatTime(msg.created_at);
 
   senderWrap.appendChild(dot);
   senderWrap.appendChild(name);
@@ -432,8 +447,14 @@ function buildCoachEntryElement(msg) {
   return card;
 }
 
+function isTrustedAttachmentUrl(url) {
+  return typeof url === 'string' && /^https?:\/\//i.test(url);
+}
+
 function buildMessageElement(msg) {
-  const isMine = state.profile && msg.sender?.nickname === state.profile.nickname;
+  const isMine =
+    msg.sender_client_id === state.clientId ||
+    (state.profile && msg.sender_nickname === state.profile.nickname);
   const coachable = isCoachableMessage(msg);
   const row = document.createElement('div');
   row.className = `msg-row ${isMine ? 'mine' : ''} ${coachable ? 'linked-hover' : ''}`;
@@ -452,8 +473,8 @@ function buildMessageElement(msg) {
 
   const avatar = document.createElement('div');
   avatar.className = 'avatar';
-  avatar.style.background = msg.sender?.avatarColor || '#6366f1';
-  avatar.textContent = (msg.sender?.nickname || '?').slice(0, 1);
+  avatar.style.background = msg.sender_color || '#6366f1';
+  avatar.textContent = (msg.sender_nickname || '?').slice(0, 1);
 
   const wrap = document.createElement('div');
   wrap.className = 'msg-content-wrap';
@@ -462,9 +483,9 @@ function buildMessageElement(msg) {
   meta.className = 'msg-meta';
   const senderSpan = document.createElement('span');
   senderSpan.className = 'msg-sender';
-  senderSpan.textContent = msg.sender?.nickname || 'Guest';
+  senderSpan.textContent = msg.sender_nickname || 'Guest';
   const timeSpan = document.createElement('span');
-  timeSpan.textContent = formatTime(msg.createdAt);
+  timeSpan.textContent = formatTime(msg.created_at);
   meta.appendChild(senderSpan);
   meta.appendChild(timeSpan);
   wrap.appendChild(meta);
@@ -478,30 +499,38 @@ function buildMessageElement(msg) {
     bubble.appendChild(textDiv);
   }
 
-  if (msg.attachment && typeof msg.attachment.url === 'string' && msg.attachment.url.startsWith('/api/uploads/')) {
-    if (msg.attachment.kind === 'image') {
+  if (msg.attachment && isTrustedAttachmentUrl(msg.attachment.url)) {
+    const att = msg.attachment;
+    const downloadUrl = `${att.url}?download=${encodeURIComponent(att.originalName || 'file')}`;
+    if (att.kind === 'image' && isSafeInlineImage(att.mimeType, att.originalName)) {
       const img = document.createElement('img');
       img.className = 'msg-image';
-      img.src = msg.attachment.url;
-      img.alt = msg.attachment.originalName || 'image';
+      img.src = att.url;
+      img.alt = att.originalName || 'image';
       img.addEventListener('click', () => {
-        el.lightboxImg.src = msg.attachment.url;
+        el.lightboxImg.src = att.url;
         el.lightboxModal.classList.remove('hidden');
       });
       bubble.appendChild(img);
 
       const dl = document.createElement('a');
-      dl.href = `${msg.attachment.url}?download=1&name=${encodeURIComponent(msg.attachment.originalName || 'image')}`;
+      dl.href = downloadUrl;
+      dl.download = att.originalName || 'image';
+      dl.target = '_blank';
+      dl.rel = 'noopener noreferrer';
       dl.className = 'file-size';
       dl.style.display = 'inline-block';
       dl.style.marginTop = '4px';
       dl.style.color = '#93c5fd';
-      dl.textContent = `⬇ 下載原圖 (${formatBytes(msg.attachment.size)})`;
+      dl.textContent = `⬇ 下載原圖 (${formatBytes(att.size)})`;
       bubble.appendChild(dl);
     } else {
       const fileLink = document.createElement('a');
       fileLink.className = 'file-card';
-      fileLink.href = `${msg.attachment.url}?download=1&name=${encodeURIComponent(msg.attachment.originalName || 'file')}`;
+      fileLink.href = downloadUrl;
+      fileLink.download = att.originalName || 'file';
+      fileLink.target = '_blank';
+      fileLink.rel = 'noopener noreferrer';
 
       const icon = document.createElement('span');
       icon.className = 'file-icon';
@@ -512,11 +541,11 @@ function buildMessageElement(msg) {
 
       const fileName = document.createElement('span');
       fileName.className = 'file-name';
-      fileName.textContent = msg.attachment.originalName || '下載檔案';
+      fileName.textContent = att.originalName || '下載檔案';
 
       const fileSize = document.createElement('span');
       fileSize.className = 'file-size';
-      fileSize.textContent = `${formatBytes(msg.attachment.size)} · 點擊下載`;
+      fileSize.textContent = `${formatBytes(att.size)} · 點擊下載`;
 
       fileMeta.appendChild(fileName);
       fileMeta.appendChild(fileSize);
@@ -598,23 +627,29 @@ function scrollBothToBottom() {
   el.coachContainer.scrollTop = el.coachContainer.scrollHeight;
 }
 
-async function requestCoachApi({ text, roomId, messageId }) {
-  const res = await fetch('/api/english-coach', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      text,
-      roomId,
-      messageId,
-      provider: state.ai.provider,
-      apiKey: state.ai.apiKey,
-      baseUrl: state.ai.baseUrl,
-      model: state.ai.model,
-    }),
+async function invokeCoachEdgeFunction({ text, messageId }) {
+  if (!state.supabase) {
+    throw new Error('請先完成 Supabase 連線設定');
+  }
+  const { data, error } = await state.supabase.functions.invoke('english-coach', {
+    body: { text, messageId },
   });
-  const data = await res.json();
-  if (!res.ok || !data.ok) {
-    throw new Error(data.error || 'AI 處理失敗');
+
+  if (error) {
+    let detail = error.message || '呼叫 AI 服務失敗';
+    if (error.context && typeof error.context.json === 'function') {
+      try {
+        const errBody = await error.context.json();
+        if (errBody?.error) detail = errBody.error;
+      } catch {
+        // ignore parse failure
+      }
+    }
+    throw new Error(detail);
+  }
+
+  if (!data?.ok || !data?.coach) {
+    throw new Error(data?.error || 'AI 回應異常');
   }
   return data.coach;
 }
@@ -641,10 +676,10 @@ function drainCoachQueue() {
 
 async function requestMessageCoach(msg, interactive = false) {
   if (!msg || !msg.text || state.inFlightCoachIds.has(msg.id)) return;
-  if (!hasEffectiveAiKey()) {
+  if (!state.supabase) {
     if (interactive) {
-      showToast('請先設定 API Key 才能使用即時翻譯與英文校正');
-      openAiModal();
+      showToast('請先設定 Supabase 連線');
+      openSettingsModal();
     }
     return;
   }
@@ -653,15 +688,14 @@ async function requestMessageCoach(msg, interactive = false) {
   refreshMessageEverywhere(msg.id);
 
   try {
-    const coach = await requestCoachApi({
+    const coach = await invokeCoachEdgeFunction({
       text: msg.text,
-      roomId: msg.roomId,
       messageId: msg.id,
     });
     msg.coach = coach;
   } catch (err) {
     if (interactive) {
-      showToast(err.message, 3500);
+      showToast(err.message, 3800);
     }
   } finally {
     state.inFlightCoachIds.delete(msg.id);
@@ -675,16 +709,16 @@ async function checkDraftEnglish() {
     showToast('請先輸入中文或英文內容');
     return;
   }
-  if (!hasEffectiveAiKey()) {
-    showToast('請先設定 Gemini 或 OpenAI API Key');
-    openAiModal();
+  if (!state.supabase) {
+    showToast('請先完成 Supabase 連線設定');
+    openSettingsModal();
     return;
   }
 
   el.checkDraftBtn.disabled = true;
   el.checkDraftBtn.textContent = '⏳ 分析中...';
   try {
-    const coach = await requestCoachApi({ text });
+    const coach = await invokeCoachEdgeFunction({ text });
     el.draftCoachBody.innerHTML = '';
 
     const card = document.createElement('div');
@@ -725,7 +759,7 @@ async function checkDraftEnglish() {
     el.draftCoachBody.appendChild(actions);
     el.draftCoachPanel.classList.remove('hidden');
   } catch (err) {
-    showToast(err.message, 3500);
+    showToast(err.message, 3800);
   } finally {
     el.checkDraftBtn.disabled = false;
     el.checkDraftBtn.textContent = '✨ 檢查 / 翻譯';
@@ -734,31 +768,51 @@ async function checkDraftEnglish() {
 
 async function uploadFile(file) {
   if (!file) return;
-  const maxBytes = (state.serverCapabilities.maxFileSizeMb || 20) * 1024 * 1024;
-  if (file.size > maxBytes) {
-    showToast(`檔案超過上限 (${state.serverCapabilities.maxFileSizeMb} MB)`);
+  if (!state.supabase) {
+    showToast('請先完成 Supabase 連線設定');
+    openSettingsModal();
     return;
   }
 
-  const formData = new FormData();
-  formData.append('file', file);
-  showToast('正在上傳檔案...');
-
-  try {
-    const res = await fetch('/api/upload', {
-      method: 'POST',
-      body: formData,
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || '上傳失敗');
-    }
-    state.pendingAttachment = data;
-    renderPendingAttachment();
-    showToast('檔案已準備就緒，按傳送即可發送');
-  } catch (err) {
-    showToast(err.message, 3500);
+  const maxBytes = state.maxFileSizeMb * 1024 * 1024;
+  if (file.size > maxBytes) {
+    showToast(`檔案超過上限 (${state.maxFileSizeMb} MB)`);
+    return;
   }
+
+  const originalName = sanitizeFilename(file.name);
+  const dotIdx = originalName.lastIndexOf('.');
+  const rawExt = dotIdx !== -1 ? originalName.slice(dotIdx).toLowerCase() : '';
+  const safeExt = /^\.[a-z0-9]{1,10}$/.test(rawExt) ? rawExt : '';
+  const objectPath = `${state.currentRoomId}/${crypto.randomUUID()}${safeExt}`;
+
+  showToast('正在上傳至 Supabase Storage...');
+
+  const { error } = await state.supabase.storage
+    .from(STORAGE_BUCKET)
+    .upload(objectPath, file, {
+      contentType: file.type || 'application/octet-stream',
+      upsert: false,
+    });
+
+  if (error) {
+    showToast(`上傳失敗: ${error.message}`, 3500);
+    return;
+  }
+
+  const { data: pubData } = state.supabase.storage.from(STORAGE_BUCKET).getPublicUrl(objectPath);
+  const mimeType = String(file.type || 'application/octet-stream').toLowerCase();
+
+  state.pendingAttachment = {
+    storedPath: objectPath,
+    originalName,
+    mimeType,
+    size: file.size,
+    kind: isSafeInlineImage(mimeType, originalName) ? 'image' : 'file',
+    url: pubData.publicUrl,
+  };
+  renderPendingAttachment();
+  showToast('檔案已上傳就緒，按傳送即可發送');
 }
 
 function renderPendingAttachment() {
@@ -798,126 +852,84 @@ function renderPendingAttachment() {
   el.pendingAttachment.classList.remove('hidden');
 }
 
-function sendMessage() {
-  if (!state.socket || !state.profile) return;
+function upsertIncomingMessage(msg) {
+  const existingIdx = state.messages.findIndex((m) => m.id === msg.id);
+  if (existingIdx !== -1) {
+    state.messages[existingIdx] = msg;
+    refreshMessageEverywhere(msg.id);
+    return;
+  }
+
+  state.messages.push(msg);
+  el.emptyState.classList.add('hidden');
+  el.messagesList.appendChild(buildMessageElement(msg));
+
+  if (isCoachableMessage(msg)) {
+    el.coachEmptyState.classList.add('hidden');
+    el.coachList.appendChild(buildCoachEntryElement(msg));
+  }
+  scrollBothToBottom();
+}
+
+async function sendMessage() {
+  if (!state.supabase || !state.profile) {
+    showToast('尚未連線至 Supabase');
+    return;
+  }
+
   const text = el.messageInput.value.trim();
   const attachment = state.pendingAttachment;
   if (!text && !attachment) return;
 
-  state.socket.emit('chat:typing', { isTyping: false });
-  state.socket.emit('chat:message', { text, attachment }, (ack) => {
-    if (!ack?.ok) {
-      showToast(ack?.error || '傳送失敗');
-      return;
-    }
-    el.messageInput.value = '';
-    state.pendingAttachment = null;
-    renderPendingAttachment();
-    el.draftCoachPanel.classList.add('hidden');
-    autoResizeTextarea();
-  });
-}
+  broadcastTyping(false);
 
-function joinRoom(roomId) {
-  if (!state.socket || !state.profile) return;
-  state.currentRoomId = roomId;
-  state.coachQueue = [];
-  state.highlightedMessageId = null;
-  localStorage.setItem(STORAGE_KEYS.currentRoom, roomId);
-  renderRooms();
+  const coachable = hasCoachableText(text);
+  const payload = {
+    room_id: state.currentRoomId,
+    sender_nickname: state.profile.nickname,
+    sender_color: state.profile.avatarColor,
+    sender_client_id: state.clientId,
+    text,
+    has_english: containsEnglish(text),
+    has_coachable_text: coachable,
+    input_mode: coachable ? detectInputType(text) : null,
+    attachment,
+  };
 
-  state.socket.emit(
-    'room:join',
-    {
-      roomId,
-      nickname: state.profile.nickname,
-      avatarColor: state.profile.avatarColor,
-    },
-    (ack) => {
-      if (ack?.ok && ack.room) {
-        el.currentRoomName.textContent = ack.room.name;
-        el.currentRoomDesc.textContent = ack.room.description || '即時聊天與檔案分享';
-      }
-    }
-  );
-}
+  const { data, error } = await state.supabase
+    .from('messages')
+    .insert(payload)
+    .select()
+    .single();
 
-function connectSocket() {
-  if (state.socket) {
-    joinRoom(state.currentRoomId);
+  if (error) {
+    showToast(`傳送失敗: ${error.message}`, 3500);
     return;
   }
 
-  const socket = io();
-  state.socket = socket;
+  el.messageInput.value = '';
+  state.pendingAttachment = null;
+  renderPendingAttachment();
+  el.draftCoachPanel.classList.add('hidden');
+  autoResizeTextarea();
 
-  socket.on('connect', () => {
-    joinRoom(state.currentRoomId);
-  });
+  upsertIncomingMessage(data);
 
-  socket.on('rooms:list', (rooms) => {
-    state.rooms = rooms || [];
-    renderRooms();
-  });
+  if (state.prefs.autoCoach && coachable && !data.coach) {
+    enqueueAutoCoach(data);
+  }
+}
 
-  socket.on('room:history', ({ room, messages }) => {
-    if (room) {
-      el.currentRoomName.textContent = room.name;
-      el.currentRoomDesc.textContent = room.description || '即時聊天與檔案分享';
-    }
-    state.messages = Array.isArray(messages) ? messages : [];
-    state.typingUsers.clear();
-    renderTypingIndicator();
-    renderAllPanes();
-  });
-
-  socket.on('room:users', (users) => {
-    renderUsers(users || []);
-  });
-
-  socket.on('chat:message', (msg) => {
-    state.messages.push(msg);
-    el.emptyState.classList.add('hidden');
-    el.messagesList.appendChild(buildMessageElement(msg));
-
-    const coachable = isCoachableMessage(msg);
-    if (coachable) {
-      el.coachEmptyState.classList.add('hidden');
-      el.coachList.appendChild(buildCoachEntryElement(msg));
-    }
-
-    scrollBothToBottom();
-
-    if (state.ai.autoCoach && hasEffectiveAiKey() && !msg.coach && coachable) {
-      const sentByThisTab = msg.sender?.socketId && state.socket?.id && msg.sender.socketId === state.socket.id;
-      if (sentByThisTab) {
-        enqueueAutoCoach(msg);
-      } else {
-        setTimeout(() => {
-          if (!msg.coach && !state.inFlightCoachIds.has(msg.id)) {
-            enqueueAutoCoach(msg);
-          }
-        }, 1200);
-      }
-    }
-  });
-
-  socket.on('message:coach', ({ roomId, messageId, coach }) => {
-    if (roomId !== state.currentRoomId) return;
-    const target = state.messages.find((m) => m.id === messageId);
-    if (target) {
-      target.coach = coach;
-      refreshMessageEverywhere(messageId);
-    }
-  });
-
-  socket.on('chat:typing', ({ socketId, nickname, isTyping }) => {
-    if (isTyping) {
-      state.typingUsers.set(socketId, nickname);
-    } else {
-      state.typingUsers.delete(socketId);
-    }
-    renderTypingIndicator();
+function broadcastTyping(isTyping) {
+  if (!state.roomChannel || !state.profile) return;
+  state.roomChannel.send({
+    type: 'broadcast',
+    event: 'typing',
+    payload: {
+      clientId: state.clientId,
+      nickname: state.profile.nickname,
+      isTyping: Boolean(isTyping),
+    },
   });
 }
 
@@ -930,6 +942,172 @@ function renderTypingIndicator() {
   }
   el.typingIndicator.textContent = `${names.join('、')} 正在輸入...`;
   el.typingIndicator.classList.remove('hidden');
+}
+
+async function joinRoom(roomId) {
+  if (!state.supabase || !state.profile) return;
+
+  state.currentRoomId = roomId;
+  state.coachQueue = [];
+  state.highlightedMessageId = null;
+  state.typingUsers.clear();
+  renderTypingIndicator();
+  localStorage.setItem(STORAGE_KEYS.currentRoom, roomId);
+  renderRooms();
+
+  const roomObj = state.rooms.find((r) => r.id === roomId);
+  if (roomObj) {
+    el.currentRoomName.textContent = roomObj.name;
+    el.currentRoomDesc.textContent = roomObj.description || '即時聊天與檔案分享';
+  }
+
+  if (state.roomChannel) {
+    await state.supabase.removeChannel(state.roomChannel);
+    state.roomChannel = null;
+  }
+
+  // Load room message history
+  const { data: history, error } = await state.supabase
+    .from('messages')
+    .select('*')
+    .eq('room_id', roomId)
+    .order('created_at', { ascending: true })
+    .limit(200);
+
+  if (error) {
+    showToast(`讀取聊天記錄失敗: ${error.message}`, 3500);
+    state.messages = [];
+  } else {
+    state.messages = history || [];
+  }
+  renderAllPanes();
+
+  // Subscribe to Realtime Postgres changes + Presence + Typing broadcast
+  const channel = state.supabase.channel(`room:${roomId}`, {
+    config: {
+      presence: { key: state.clientId },
+    },
+  });
+
+  channel
+    .on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'messages', filter: `room_id=eq.${roomId}` },
+      (payload) => {
+        const msg = payload.new;
+        upsertIncomingMessage(msg);
+        if (
+          state.prefs.autoCoach &&
+          isCoachableMessage(msg) &&
+          !msg.coach &&
+          msg.sender_client_id !== state.clientId
+        ) {
+          // Wait briefly so sender triggers first if online; fallback ensures result arrives
+          setTimeout(() => {
+            const latest = state.messages.find((m) => m.id === msg.id);
+            if (latest && !latest.coach && !state.inFlightCoachIds.has(msg.id)) {
+              enqueueAutoCoach(latest);
+            }
+          }, 1500);
+        }
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'messages', filter: `room_id=eq.${roomId}` },
+      (payload) => {
+        const updated = payload.new;
+        const idx = state.messages.findIndex((m) => m.id === updated.id);
+        if (idx !== -1) {
+          state.messages[idx] = updated;
+          refreshMessageEverywhere(updated.id);
+        }
+      }
+    )
+    .on('presence', { event: 'sync' }, () => {
+      const presenceState = channel.presenceState();
+      const online = [];
+      Object.values(presenceState).forEach((entries) => {
+        if (Array.isArray(entries) && entries[0]) {
+          online.push(entries[0]);
+        }
+      });
+      renderUsers(online);
+    })
+    .on('broadcast', { event: 'typing' }, ({ payload }) => {
+      if (!payload || payload.clientId === state.clientId) return;
+      if (payload.isTyping) {
+        state.typingUsers.set(payload.clientId, payload.nickname);
+      } else {
+        state.typingUsers.delete(payload.clientId);
+      }
+      renderTypingIndicator();
+    })
+    .subscribe(async (status) => {
+      if (status === 'SUBSCRIBED') {
+        updateConnectionStatus(true, 'Supabase 已連線');
+        await channel.track({
+          clientId: state.clientId,
+          nickname: state.profile.nickname,
+          avatarColor: state.profile.avatarColor,
+          joinedAt: new Date().toISOString(),
+        });
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        updateConnectionStatus(false, '連線中斷');
+      }
+    });
+
+  state.roomChannel = channel;
+}
+
+async function connectSupabase() {
+  const { url, anonKey } = state.supabaseConfig;
+  if (!isValidSupabaseUrl(url) || !anonKey) {
+    updateConnectionStatus(false, '未設定 Supabase');
+    openSettingsModal();
+    return;
+  }
+
+  if (state.roomChannel && state.supabase) {
+    await state.supabase.removeChannel(state.roomChannel);
+    state.roomChannel = null;
+  }
+  if (state.roomsChannel && state.supabase) {
+    await state.supabase.removeChannel(state.roomsChannel);
+    state.roomsChannel = null;
+  }
+
+  state.supabase = createClient(url, anonKey);
+  updateConnectionStatus(false, '連線中...');
+
+  const { data: rooms, error } = await state.supabase
+    .from('rooms')
+    .select('*')
+    .order('created_at', { ascending: true });
+
+  if (error) {
+    updateConnectionStatus(false, '連線失敗');
+    showToast(`無法讀取 Supabase 資料表 (${error.message})，請確認已執行 schema.sql`, 4500);
+    return;
+  }
+
+  state.rooms = rooms || [];
+  if (!state.rooms.some((r) => r.id === state.currentRoomId) && state.rooms[0]) {
+    state.currentRoomId = state.rooms[0].id;
+  }
+  renderRooms();
+
+  state.roomsChannel = state.supabase
+    .channel('rooms-list-sync')
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'rooms' }, (payload) => {
+      if (!state.rooms.some((r) => r.id === payload.new.id)) {
+        state.rooms.push(payload.new);
+        renderRooms();
+      }
+    })
+    .subscribe();
+
+  await joinRoom(state.currentRoomId);
 }
 
 function autoResizeTextarea() {
@@ -954,17 +1132,25 @@ function bindEvents() {
   });
 
   el.editProfileBtn.addEventListener('click', openProfileModal);
-  el.openAiSettingsBtn.addEventListener('click', openAiModal);
-  el.headerAiBtn.addEventListener('click', openAiModal);
-  el.aiProviderSelect.addEventListener('change', toggleBaseUrlField);
+  el.openSettingsBtn.addEventListener('click', openSettingsModal);
+  el.headerSettingsBtn.addEventListener('click', openSettingsModal);
+
+  el.copyInviteBtn.addEventListener('click', () => {
+    const { url, anonKey } = state.supabaseConfig;
+    if (!url || !anonKey) {
+      showToast('請先設定 Supabase 連線資訊');
+      openSettingsModal();
+      return;
+    }
+    const base = `${window.location.origin}${window.location.pathname}`;
+    const inviteUrl = `${base}?sb_url=${encodeURIComponent(url)}&sb_key=${encodeURIComponent(anonKey)}`;
+    navigator.clipboard?.writeText(inviteUrl);
+    showToast('已複製好友邀請網址！對方打開即可直接連線聊天');
+  });
 
   el.autoCoachToggle.addEventListener('change', () => {
-    state.ai.autoCoach = el.autoCoachToggle.checked;
-    localStorage.setItem(STORAGE_KEYS.aiSettings, JSON.stringify(state.ai));
-    if (state.ai.autoCoach && !hasEffectiveAiKey()) {
-      showToast('已開啟自動英文對照，請設定 API Key 以啟用');
-      openAiModal();
-    }
+    state.prefs.autoCoach = el.autoCoachToggle.checked;
+    localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(state.prefs));
   });
 
   el.profileForm.addEventListener('submit', (e) => {
@@ -978,7 +1164,7 @@ function bindEvents() {
     localStorage.setItem(STORAGE_KEYS.profile, JSON.stringify(state.profile));
     updateProfileCard();
     el.profileModal.classList.add('hidden');
-    connectSocket();
+    connectSupabase();
   });
 
   el.newRoomBtn.addEventListener('click', () => {
@@ -988,35 +1174,56 @@ function bindEvents() {
     el.newRoomNameInput.focus();
   });
 
-  el.createRoomForm.addEventListener('submit', (e) => {
+  el.createRoomForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const name = el.newRoomNameInput.value.trim();
-    const description = el.newRoomDescInput.value.trim();
-    if (!name || !state.socket) return;
+    if (!state.supabase) return;
+    const name = el.newRoomNameInput.value.trim().slice(0, 50);
+    const description = el.newRoomDescInput.value.trim().slice(0, 120);
+    if (!name) return;
 
-    state.socket.emit('room:create', { name, description }, (ack) => {
-      if (!ack?.ok) {
-        showToast(ack?.error || '建立聊天室失敗');
-        return;
-      }
-      el.createRoomModal.classList.add('hidden');
-      joinRoom(ack.room.id);
-    });
+    const id = normalizeRoomId(name);
+    const { data, error } = await state.supabase
+      .from('rooms')
+      .insert({ id, name, description })
+      .select()
+      .single();
+
+    if (error) {
+      showToast(`建立聊天室失敗: ${error.message}`, 3500);
+      return;
+    }
+
+    if (!state.rooms.some((r) => r.id === data.id)) {
+      state.rooms.push(data);
+      renderRooms();
+    }
+    el.createRoomModal.classList.add('hidden');
+    await joinRoom(data.id);
   });
 
-  el.aiForm.addEventListener('submit', (e) => {
+  el.settingsForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    state.ai = {
-      provider: el.aiProviderSelect.value,
-      apiKey: el.aiApiKeyInput.value.trim(),
-      baseUrl: el.aiBaseUrlInput.value.trim() || 'https://api.openai.com/v1',
-      model: el.aiModelInput.value.trim(),
-      autoCoach: el.aiAutoCheckInput.checked,
-    };
-    localStorage.setItem(STORAGE_KEYS.aiSettings, JSON.stringify(state.ai));
-    updateAiStatusBadge();
-    el.aiModal.classList.add('hidden');
-    showToast('AI 設定已儲存');
+    const url = el.sbUrlInput.value.trim().replace(/\/+$/, '');
+    const anonKey = el.sbAnonKeyInput.value.trim();
+
+    if (!isValidSupabaseUrl(url) || !anonKey) {
+      showToast('請輸入有效的 Supabase URL 與 Anon Key');
+      return;
+    }
+
+    state.supabaseConfig = { url, anonKey };
+    localStorage.setItem(STORAGE_KEYS.supabase, JSON.stringify(state.supabaseConfig));
+
+    state.prefs.autoCoach = el.autoCoachModalInput.checked;
+    localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(state.prefs));
+    el.autoCoachToggle.checked = Boolean(state.prefs.autoCoach);
+
+    el.settingsModal.classList.add('hidden');
+    if (state.profile?.nickname) {
+      await connectSupabase();
+    } else {
+      openProfileModal();
+    }
   });
 
   document.querySelectorAll('[data-close-modal]').forEach((btn) => {
@@ -1036,13 +1243,9 @@ function bindEvents() {
 
   el.messageInput.addEventListener('input', () => {
     autoResizeTextarea();
-    if (state.socket && state.profile) {
-      state.socket.emit('chat:typing', { isTyping: true });
-      clearTimeout(state.typingTimer);
-      state.typingTimer = setTimeout(() => {
-        state.socket.emit('chat:typing', { isTyping: false });
-      }, 1500);
-    }
+    broadcastTyping(true);
+    clearTimeout(state.typingTimer);
+    state.typingTimer = setTimeout(() => broadcastTyping(false), 1500);
   });
 
   el.messageInput.addEventListener('keydown', (e) => {
@@ -1101,24 +1304,11 @@ function bindEvents() {
 
 async function init() {
   bindEvents();
-
-  try {
-    const res = await fetch('/api/health');
-    if (res.ok) {
-      const data = await res.json();
-      state.serverCapabilities = data;
-      state.rooms = data.rooms || [];
-      renderRooms();
-    }
-  } catch {
-    // Socket connection will sync rooms once online
-  }
-
-  updateAiStatusBadge();
+  updateConnectionStatus(false, '未連線');
 
   if (state.profile && state.profile.nickname) {
     updateProfileCard();
-    connectSocket();
+    await connectSupabase();
   } else {
     openProfileModal();
   }

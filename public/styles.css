@@ -153,6 +153,10 @@ body {
   background: var(--success);
 }
 
+.dot.offline {
+  background: var(--warn);
+}
+
 .sidebar-section {
   display: flex;
   flex-direction: column;
